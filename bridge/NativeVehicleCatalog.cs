@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Xml;
 
@@ -19,37 +20,56 @@ namespace LSPDFRMobileCommandBridge
         private readonly string packageRoot;
         private readonly string rageCliPath;
         private readonly NativeRageCli rageCli;
+        private readonly Action<string> log;
+        private readonly Action mediaUpdated;
         private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
         private readonly object cacheLock = new object();
+        private readonly object emblemWorkerLock = new object();
+        private readonly List<Dictionary<string, object>> queuedEmblemAgencies = new List<Dictionary<string, object>>();
+        private readonly HashSet<string> attemptedEmblemReferences = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, object> cachedCatalog;
         private Dictionary<string, object> sources;
+        private bool emblemWorkerRunning;
 
         internal NativeVehicleCatalog(string gamePath, string localDataRoot, string contentRoot)
+            : this(gamePath, localDataRoot, contentRoot, null, null)
+        {
+        }
+
+        internal NativeVehicleCatalog(string gamePath, string localDataRoot, string contentRoot, Action<string> logAction, Action onMediaUpdated)
         {
             gameRoot = Path.GetFullPath(gamePath);
             dataRoot = Path.GetFullPath(localDataRoot);
             packageRoot = Path.Combine(contentRoot, "data");
             rageCliPath = Path.Combine(contentRoot, "tools", "rage.exe");
             rageCli = new NativeRageCli(rageCliPath, gameRoot, Path.Combine(Path.GetDirectoryName(dataRoot), "rage-cli-key-cache"));
+            log = logAction;
+            mediaUpdated = onMediaUpdated;
         }
 
         internal Dictionary<string, object> Get()
         {
+            Dictionary<string, object> result;
             lock (cacheLock)
             {
                 if (cachedCatalog == null) cachedCatalog = BuildFleet(ScanWithCachedDlc());
-                return cachedCatalog;
+                result = cachedCatalog;
             }
+            ScheduleEmblemExtraction(AsDictionaryList(GetValue(result, "agencies")));
+            return result;
         }
 
         internal Dictionary<string, object> Refresh()
         {
+            Dictionary<string, object> result;
             lock (cacheLock)
             {
                 Dictionary<string, object> inventory = ScanInstalled();
                 cachedCatalog = BuildFleet(MergeInventory(ScanBase(), inventory));
-                return cachedCatalog;
+                result = cachedCatalog;
             }
+            ScheduleEmblemExtraction(AsDictionaryList(GetValue(result, "agencies")));
+            return result;
         }
 
         internal void SaveDecision(string key, string decision)
@@ -157,7 +177,18 @@ namespace LSPDFRMobileCommandBridge
                 string id = (string)agency["id"];
                 Dictionary<string, object> previous = target.Agencies.FirstOrDefault(row => (string)row["id"] == id);
                 if (previous == null) target.Agencies.Add(agency);
-                else foreach (string vehicle in (List<string>)agency["vehicles"]) AddUnique((List<string>)previous["vehicles"], vehicle);
+                else
+                {
+                    foreach (string vehicle in (List<string>)agency["vehicles"]) AddUnique((List<string>)previous["vehicles"], vehicle);
+                    string dictionary = StringFrom(agency, "emblemDictionary");
+                    string texture = StringFrom(agency, "emblemTextureName");
+                    if (!String.IsNullOrWhiteSpace(dictionary) && !String.IsNullOrWhiteSpace(texture))
+                    {
+                        previous["emblemDictionary"] = dictionary;
+                        previous["emblemTextureName"] = texture;
+                        previous["emblem"] = texture;
+                    }
+                }
             }
             foreach (Dictionary<string, object> item in incoming.Vehicles)
             {
@@ -184,7 +215,13 @@ namespace LSPDFRMobileCommandBridge
         {
             Dictionary<string, object> manifest = ReadJson(Path.Combine(dataRoot, "emblems", "manifest.json"));
             object rawEntries;
-            List<Dictionary<string, object>> entries = manifest.TryGetValue("entries", out rawEntries) ? AsDictionaryList(rawEntries) : new List<Dictionary<string, object>>();
+            int schema;
+            string manifestGamePath = StringFrom(manifest, "gamePath");
+            bool manifestMatches = Int32.TryParse(StringFrom(manifest, "schema"), NumberStyles.Integer, CultureInfo.InvariantCulture, out schema) && schema == 2 &&
+                !String.IsNullOrWhiteSpace(manifestGamePath) &&
+                String.Equals(Path.GetFullPath(manifestGamePath), gameRoot, StringComparison.OrdinalIgnoreCase);
+            List<Dictionary<string, object>> entries = manifestMatches && manifest.TryGetValue("entries", out rawEntries)
+                ? AsDictionaryList(rawEntries) : new List<Dictionary<string, object>>();
             foreach (Dictionary<string, object> item in parsed.Vehicles)
             {
                 string agency = SafeId((string)item["agencyId"]);
@@ -203,9 +240,325 @@ namespace LSPDFRMobileCommandBridge
                 string texture = StringFrom(agency, "emblemTextureName").ToLowerInvariant();
                 bool exact = entries.Any(row => StringFrom(row, "agencyId") == id &&
                     StringFrom(row, "dictionary").ToLowerInvariant() == dictionary && StringFrom(row, "textureName").ToLowerInvariant() == texture &&
-                    File.Exists(Path.Combine(dataRoot, "emblems", id + ".webp")));
+                    StringFrom(row, "file") == id + ".webp" &&
+                    IsValidWebpFile(Path.Combine(dataRoot, "emblems", id + ".webp")));
                 agency["emblemUrl"] = exact ? "/emblems/" + Uri.EscapeDataString(id) + ".webp" : null;
             }
+        }
+
+        private void ScheduleEmblemExtraction(List<Dictionary<string, object>> agencies)
+        {
+            bool startWorker = false;
+            lock (emblemWorkerLock)
+            {
+                foreach (Dictionary<string, object> agency in agencies)
+                {
+                    string id = SafeId(StringFrom(agency, "id"));
+                    string dictionary, texture;
+                    if (!TryNativeEmblemReference(agency, out dictionary, out texture)) continue;
+                    if (StringFrom(agency, "emblemUrl") == "/emblems/" + Uri.EscapeDataString(id) + ".webp") continue;
+                    string key = id + "|" + dictionary + "#" + texture;
+                    if (!attemptedEmblemReferences.Add(key)) continue;
+                    queuedEmblemAgencies.Add(CloneDictionary(agency));
+                }
+                if (queuedEmblemAgencies.Count > 0 && !emblemWorkerRunning)
+                {
+                    emblemWorkerRunning = true;
+                    startWorker = true;
+                }
+            }
+            if (startWorker && !ThreadPool.QueueUserWorkItem(delegate { ProcessEmblemQueue(); }))
+            {
+                lock (emblemWorkerLock) emblemWorkerRunning = false;
+                LogEmblem("Could not schedule the local agency emblem scan.");
+            }
+        }
+
+        private void ProcessEmblemQueue()
+        {
+            while (true)
+            {
+                List<Dictionary<string, object>> batch;
+                lock (emblemWorkerLock)
+                {
+                    if (queuedEmblemAgencies.Count == 0)
+                    {
+                        emblemWorkerRunning = false;
+                        return;
+                    }
+                    batch = queuedEmblemAgencies.ToList();
+                    queuedEmblemAgencies.Clear();
+                }
+                try
+                {
+                    if (ExtractNativeEmblems(batch))
+                    {
+                        lock (cacheLock) cachedCatalog = null;
+                        if (mediaUpdated != null) mediaUpdated();
+                    }
+                }
+                catch (Exception ex) { LogEmblem("Local agency emblem scan failed: " + ex.Message); }
+            }
+        }
+
+        private bool ExtractNativeEmblems(List<Dictionary<string, object>> agencies)
+        {
+            if (OpenIvEditMode.IsActive())
+            {
+                LogEmblem("Agency emblem extraction skipped because OpenIV is in edit mode.");
+                return false;
+            }
+            if (!File.Exists(rageCliPath))
+            {
+                LogEmblem("Agency emblem extraction skipped: the packaged RAGE CLI is missing.");
+                return false;
+            }
+
+            List<Dictionary<string, object>> validAgencies = agencies.Where(agency =>
+            {
+                string dictionary, texture;
+                return TryNativeEmblemReference(agency, out dictionary, out texture);
+            }).ToList();
+            if (validAgencies.Count == 0) return false;
+
+            string updateRpf = new[] { Path.Combine(gameRoot, "mods", "update", "update.rpf"), Path.Combine(gameRoot, "update", "update.rpf") }.FirstOrDefault(File.Exists);
+            string workRoot = Path.Combine(dataRoot, "work", "emblems-" + DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture));
+            string safeDataRoot = Path.GetFullPath(dataRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            Directory.CreateDirectory(workRoot);
+            Directory.CreateDirectory(Path.Combine(dataRoot, "emblems"));
+            try
+            {
+                string scaleformArchive = null;
+                if (!String.IsNullOrEmpty(updateRpf))
+                {
+                    string scaleformOut = Path.Combine(workRoot, "scaleform");
+                    Directory.CreateDirectory(scaleformOut);
+                    try
+                    {
+                        rageCli.Run(180000, null, "extract", updateRpf, "x64/data/cdimages/scaleform_generic.rpf", "-o", scaleformOut, "--no-update-check");
+                        scaleformArchive = FindFiles(scaleformOut, new Regex("^scaleform_generic\\.rpf$", RegexOptions.IgnoreCase), 10).FirstOrDefault();
+                    }
+                    catch (Exception ex) { LogEmblem("scaleform_generic.rpf was unavailable: " + ex.Message); }
+                }
+
+                Dictionary<string, Dictionary<string, object>> exported = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, Dictionary<string, object>> manifestEntries = ReadCurrentEmblemEntries();
+                List<string> warnings = new List<string>();
+                int count = 0;
+                foreach (Dictionary<string, object> agency in validAgencies)
+                {
+                    string id = SafeId(StringFrom(agency, "id"));
+                    string dictionary, texture;
+                    TryNativeEmblemReference(agency, out dictionary, out texture);
+                    string referenceKey = dictionary + "#" + texture;
+                    Dictionary<string, object> source;
+                    if (!exported.TryGetValue(referenceKey, out source))
+                    {
+                        source = ExportNativeTexture(dictionary, texture, scaleformArchive, updateRpf, workRoot);
+                        exported[referenceKey] = source;
+                    }
+                    if (source == null)
+                    {
+                        warnings.Add(id + ": no exact texture found in the scaleform archive or existing local RAGE index.");
+                        continue;
+                    }
+                    string imagePath = StringFrom(source, "imagePath");
+                    if (!IsValidWebpFile(imagePath))
+                    {
+                        warnings.Add(id + ": RAGE CLI did not produce a valid WebP texture.");
+                        continue;
+                    }
+
+                    string filename = id + ".webp";
+                    string destination = Path.Combine(dataRoot, "emblems", filename);
+                    string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try
+                    {
+                        File.Copy(imagePath, temporary, true);
+                        if (File.Exists(destination)) File.Replace(temporary, destination, null);
+                        else File.Move(temporary, destination);
+                    }
+                    finally { if (File.Exists(temporary)) File.Delete(temporary); }
+
+                    Dictionary<string, object> entry = new Dictionary<string, object>
+                    {
+                        { "agencyId", id }, { "agencyName", StringFrom(agency, "name") },
+                        { "dictionary", dictionary }, { "textureName", texture },
+                        { "resourceKey", StringFrom(source, "resourceKey") }, { "archive", StringFrom(source, "archive") },
+                        { "itemId", GetValue(source, "itemId") }, { "file", filename }
+                    };
+                    manifestEntries[id] = entry;
+                    count++;
+                }
+
+                if (count == 0)
+                {
+                    foreach (string warning in warnings) LogEmblem(warning);
+                    return false;
+                }
+                Dictionary<string, object> manifest = new Dictionary<string, object>
+                {
+                    { "schema", 2 }, { "gamePath", gameRoot }, { "generatedAt", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) },
+                    { "source", "Exact textures referenced by LSPDFR agency.xml; no generated or approximate artwork." },
+                    { "entries", manifestEntries.Values.OrderBy(row => StringFrom(row, "agencyId"), StringComparer.OrdinalIgnoreCase).ToList() },
+                    { "warnings", warnings }
+                };
+                WriteJsonAtomic(Path.Combine(dataRoot, "emblems", "manifest.json"), manifest);
+                LogEmblem("Extracted " + count + " exact local LSPDFR agency emblem texture(s).");
+                foreach (string warning in warnings) LogEmblem(warning);
+                return true;
+            }
+            finally
+            {
+                string target = Path.GetFullPath(workRoot);
+                if (target.StartsWith(safeDataRoot, StringComparison.OrdinalIgnoreCase) && Directory.Exists(target))
+                    try { Directory.Delete(target, true); } catch { }
+            }
+        }
+
+        private Dictionary<string, object> ExportNativeTexture(string dictionary, string texture, string scaleformArchive, string updateRpf, string workRoot)
+        {
+            string output = Path.Combine(workRoot, "textures", dictionary, texture);
+            Directory.CreateDirectory(output);
+            if (!String.IsNullOrEmpty(scaleformArchive))
+            {
+                try
+                {
+                    rageCli.Run(180000, null, "textures", scaleformArchive, dictionary + ".ytd", "--output", output, "--format", "webp", "--no-update-check");
+                    string image = FindFiles(output, new Regex("^" + Regex.Escape(texture) + "\\.webp$", RegexOptions.IgnoreCase), 8).FirstOrDefault();
+                    if (IsValidWebpFile(image))
+                        return new Dictionary<string, object>
+                        {
+                            { "imagePath", image }, { "resourceKey", "x64/data/cdimages/scaleform_generic.rpf//" + dictionary + ".ytd#" + texture },
+                            { "archive", String.IsNullOrEmpty(updateRpf) ? "scaleform_generic.rpf" : updateRpf }, { "itemId", null }
+                        };
+                }
+                catch { }
+            }
+            return ExportFromExistingTextureIndex(dictionary, texture, output, workRoot);
+        }
+
+        private Dictionary<string, object> ExportFromExistingTextureIndex(string dictionary, string texture, string output, string workRoot)
+        {
+            string database = Path.Combine(dataRoot, "rage-catalog", "catalog.sqlite");
+            string keyCache = Path.Combine(Path.GetDirectoryName(dataRoot), "rage-cli-key-cache");
+            string keyFile = FindFiles(keyCache, new Regex("^gtav_aes_key\\.dat$", RegexOptions.IgnoreCase), 8).FirstOrDefault();
+            if (!File.Exists(database) || keyFile == null) return null;
+            string keys = Path.GetDirectoryName(keyFile);
+            List<Dictionary<string, object>> matches = new List<Dictionary<string, object>>();
+            foreach (string[] terms in new[] { new[] { dictionary, texture }, new[] { texture } })
+            {
+                string outputText;
+                try
+                {
+                    List<string> args = new List<string> { "catalog", "search", "--kind", "texture" };
+                    args.AddRange(terms);
+                    args.AddRange(new[] { "--db", database, "--keys", keys, "--json", "--limit", "20000", "--no-update-check" });
+                    outputText = rageCli.RunAndCapture(180000, null, args.ToArray());
+                }
+                catch { continue; }
+                int start = outputText.IndexOf('{');
+                if (start < 0) continue;
+                try
+                {
+                    Dictionary<string, object> result = json.DeserializeObject(outputText.Substring(start)) as Dictionary<string, object>;
+                    matches = AsDictionaryList(GetValue(result, "results")).Where(row => IsExactTextureCandidate(row, dictionary, texture)).ToList();
+                }
+                catch { matches.Clear(); }
+                if (matches.Count > 0) break;
+            }
+            Dictionary<string, object> selected = matches.FirstOrDefault(row => Object.Equals(GetValue(row, "winner"), true)) ?? (matches.Count == 1 ? matches[0] : null);
+            if (selected == null) return null;
+            string itemId = StringFrom(selected, "id");
+            string resourceKey = StringFrom(selected, "key").Replace('\\', '/');
+            string archive = StringFrom(GetValue(selected, "archive") as Dictionary<string, object>, "path");
+            if (String.IsNullOrEmpty(itemId) || !IsInsideGameRoot(archive)) return null;
+            string indexed = Path.Combine(workRoot, "indexed", dictionary, texture);
+            Directory.CreateDirectory(indexed);
+            rageCli.Run(180000, null, "catalog", "get", itemId, "--db", database, "--keys", keys, "--output", indexed, "--no-update-check");
+            string sourceDictionary = FindFiles(indexed, new Regex("^" + Regex.Escape(dictionary) + "\\.(?:ytd|ydd|ydr|yft)$", RegexOptions.IgnoreCase), 12).FirstOrDefault();
+            if (sourceDictionary == null) return null;
+            rageCli.Run(180000, null, "textures", sourceDictionary, "--output", output, "--format", "webp", "--no-update-check");
+            string imagePath = FindFiles(output, new Regex("^" + Regex.Escape(texture) + "\\.webp$", RegexOptions.IgnoreCase), 8).FirstOrDefault();
+            if (!IsValidWebpFile(imagePath)) return null;
+            return new Dictionary<string, object>
+            {
+                { "imagePath", imagePath }, { "resourceKey", resourceKey }, { "archive", archive }, { "itemId", itemId }
+            };
+        }
+
+        private bool IsExactTextureCandidate(Dictionary<string, object> entry, string dictionary, string texture)
+        {
+            string key = StringFrom(entry, "key").Replace('\\', '/').ToLowerInvariant();
+            int hash = key.LastIndexOf('#');
+            if (hash < 0 || !String.Equals(key.Substring(hash + 1), texture, StringComparison.OrdinalIgnoreCase)) return false;
+            string resource = key.Substring(0, hash);
+            int separator = resource.LastIndexOf('/');
+            string filename = separator >= 0 ? resource.Substring(separator + 1) : resource;
+            string extension = Path.GetExtension(filename);
+            string basename = Path.GetFileNameWithoutExtension(filename);
+            if (!new[] { ".ytd", ".ydd", ".ydr", ".yft" }.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
+                !String.Equals(basename, dictionary, StringComparison.OrdinalIgnoreCase)) return false;
+            Dictionary<string, object> archive = GetValue(entry, "archive") as Dictionary<string, object>;
+            return IsInsideGameRoot(StringFrom(archive, "path"));
+        }
+
+        private bool IsInsideGameRoot(string path)
+        {
+            if (String.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+            try
+            {
+                string relative = RelativePath(gameRoot, Path.GetFullPath(path));
+                return relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !Path.IsPathRooted(relative);
+            }
+            catch { return false; }
+        }
+
+        private Dictionary<string, Dictionary<string, object>> ReadCurrentEmblemEntries()
+        {
+            Dictionary<string, object> manifest = ReadJson(Path.Combine(dataRoot, "emblems", "manifest.json"));
+            Dictionary<string, Dictionary<string, object>> result = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+            int schema;
+            string manifestGamePath = StringFrom(manifest, "gamePath");
+            if (!Int32.TryParse(StringFrom(manifest, "schema"), NumberStyles.Integer, CultureInfo.InvariantCulture, out schema) || schema != 2 ||
+                String.IsNullOrWhiteSpace(manifestGamePath) || !String.Equals(Path.GetFullPath(manifestGamePath), gameRoot, StringComparison.OrdinalIgnoreCase)) return result;
+            foreach (Dictionary<string, object> entry in AsDictionaryList(GetValue(manifest, "entries")))
+            {
+                string id = SafeId(StringFrom(entry, "agencyId"));
+                if (StringFrom(entry, "file") != id + ".webp" || !IsValidWebpFile(Path.Combine(dataRoot, "emblems", id + ".webp"))) continue;
+                result[id] = entry;
+            }
+            return result;
+        }
+
+        private static bool TryNativeEmblemReference(Dictionary<string, object> agency, out string dictionary, out string texture)
+        {
+            dictionary = StringFrom(agency, "emblemDictionary").ToLowerInvariant();
+            texture = StringFrom(agency, "emblemTextureName").ToLowerInvariant();
+            Regex safeName = new Regex("^[a-z0-9_+.-]{1,128}$", RegexOptions.CultureInvariant);
+            return safeName.IsMatch(dictionary) && safeName.IsMatch(texture) && dictionary != "." && dictionary != ".." && texture != "." && texture != "..";
+        }
+
+        private static bool IsValidWebpFile(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return false;
+            try
+            {
+                FileInfo info = new FileInfo(path);
+                if (!info.Exists || info.Length < 16 || info.Length > 16 * 1024 * 1024) return false;
+                byte[] header = new byte[12];
+                using (FileStream stream = File.OpenRead(path))
+                {
+                    if (stream.Read(header, 0, header.Length) != header.Length) return false;
+                }
+                return Encoding.ASCII.GetString(header, 0, 4) == "RIFF" && Encoding.ASCII.GetString(header, 8, 4) == "WEBP";
+            }
+            catch { return false; }
+        }
+
+        private void LogEmblem(string message)
+        {
+            if (log != null) try { log(message); } catch { }
         }
 
         private string FindCaptureFile(string agency, string model)
@@ -418,7 +771,7 @@ namespace LSPDFRMobileCommandBridge
                 vehicle["photoUrl"] = vehicle["photoAvailable"] is bool && (bool)vehicle["photoAvailable"] ? GetValue(visual, "image") : null;
             }
             foreach (Dictionary<string, object> agency in agencies.Values)
-                agency["visual"] = AgencyVisual(agency, agencyCandidates, decisions);
+                agency["visual"] = AgencyVisual(agency);
             catalog["agencyAliases"] = aliases;
             catalog["agencies"] = agencies.Values.ToList();
             catalog["vehicles"] = vehicles.Values.ToList();
@@ -456,8 +809,7 @@ namespace LSPDFRMobileCommandBridge
             };
         }
 
-        private Dictionary<string, object> AgencyVisual(Dictionary<string, object> agency,
-            Dictionary<string, object> candidates, Dictionary<string, object> decisions)
+        private Dictionary<string, object> AgencyVisual(Dictionary<string, object> agency)
         {
             string id = SafeId(StringFrom(agency, "id"));
             string dictionary = StringFrom(agency, "emblemDictionary").ToLowerInvariant();
@@ -468,20 +820,7 @@ namespace LSPDFRMobileCommandBridge
                 return new Dictionary<string, object> { { "state", "approved" }, { "image", "/emblems/" + id + ".webp" }, { "credit", "Texture LSPDFR locale" } };
             string bundle = Path.Combine(packageRoot, "garage-emblems", id + ".webp");
             if (File.Exists(bundle)) return new Dictionary<string, object> { { "state", "approved" }, { "image", "/garage-emblems/" + id + ".webp" }, { "credit", "Écusson fourni" } };
-            Dictionary<string, object> candidate = GetValue(candidates, id) as Dictionary<string, object>;
-            object decisionValue;
-            decisions.TryGetValue("agency:" + id, out decisionValue);
-            string decision = decisionValue as string;
-            if (candidate == null || decision == "rejected") return new Dictionary<string, object> { { "state", "missing" } };
-            string candidateImage = StringFrom(candidate, "image");
-            string candidateFile = Path.Combine(dataRoot, "garage-emblems", Path.GetFileName(candidateImage));
-            if (!File.Exists(candidateFile)) return new Dictionary<string, object> { { "state", "missing" } };
-            return new Dictionary<string, object>
-            {
-                { "state", decision == "approved" ? "approved" : "candidate" },
-                { "image", "/garage-emblems/" + Path.GetFileName(candidateFile) },
-                { "source", GetValue(candidate, "source") }, { "credit", GetValue(candidate, "credit") }
-            };
+            return new Dictionary<string, object> { { "state", "missing" } };
         }
 
         private string FindGaragePhoto(string file)
