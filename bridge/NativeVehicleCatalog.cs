@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -27,9 +28,14 @@ namespace LSPDFRMobileCommandBridge
         private readonly object emblemWorkerLock = new object();
         private readonly List<Dictionary<string, object>> queuedEmblemAgencies = new List<Dictionary<string, object>>();
         private readonly HashSet<string> attemptedEmblemReferences = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly object photoWorkerLock = new object();
+        private readonly List<Dictionary<string, object>> queuedVerifiedPhotos = new List<Dictionary<string, object>>();
+        private readonly HashSet<string> photoFilesInFlight = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DateTime> photoRetryAfter = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, object> cachedCatalog;
         private Dictionary<string, object> sources;
         private bool emblemWorkerRunning;
+        private bool photoWorkerRunning;
 
         internal NativeVehicleCatalog(string gamePath, string localDataRoot, string contentRoot)
             : this(gamePath, localDataRoot, contentRoot, null, null)
@@ -56,6 +62,7 @@ namespace LSPDFRMobileCommandBridge
                 result = cachedCatalog;
             }
             ScheduleEmblemExtraction(AsDictionaryList(GetValue(result, "agencies")));
+            ScheduleVerifiedPhotoDownloads();
             return result;
         }
 
@@ -68,7 +75,9 @@ namespace LSPDFRMobileCommandBridge
                 cachedCatalog = BuildFleet(MergeInventory(ScanBase(), inventory));
                 result = cachedCatalog;
             }
+            lock (photoWorkerLock) photoRetryAfter.Clear();
             ScheduleEmblemExtraction(AsDictionaryList(GetValue(result, "agencies")));
+            ScheduleVerifiedPhotoDownloads();
             return result;
         }
 
@@ -559,6 +568,182 @@ namespace LSPDFRMobileCommandBridge
         private void LogEmblem(string message)
         {
             if (log != null) try { log(message); } catch { }
+        }
+
+        private void ScheduleVerifiedPhotoDownloads()
+        {
+            Dictionary<string, object> candidates = GetValue(Sources(), "photoCandidates") as Dictionary<string, object>;
+            if (candidates == null || candidates.Count == 0) return;
+            List<Dictionary<string, object>> verified = new List<Dictionary<string, object>>();
+            foreach (object value in candidates.Values)
+            {
+                Dictionary<string, object> candidate = value as Dictionary<string, object>;
+                if (candidate == null || !Object.Equals(GetValue(candidate, "verified"), true)) continue;
+                string file = StringFrom(candidate, "file");
+                Uri uri;
+                if (!Regex.IsMatch(file, "^[a-z0-9_-]{1,64}$", RegexOptions.IgnoreCase) ||
+                    !TryVerifiedPhotoUri(StringFrom(candidate, "url"), out uri)) continue;
+                candidate["file"] = file.ToLowerInvariant();
+                verified.Add(CloneDictionary(candidate));
+            }
+
+            bool startWorker = false;
+            lock (photoWorkerLock)
+            {
+                DateTime now = DateTime.UtcNow;
+                foreach (Dictionary<string, object> candidate in verified)
+                {
+                    string file = StringFrom(candidate, "file");
+                    if (FindGaragePhoto(file) != null || photoFilesInFlight.Contains(file)) continue;
+                    DateTime retry;
+                    if (photoRetryAfter.TryGetValue(file, out retry) && retry > now) continue;
+                    photoFilesInFlight.Add(file);
+                    queuedVerifiedPhotos.Add(candidate);
+                }
+                if (queuedVerifiedPhotos.Count > 0 && !photoWorkerRunning)
+                {
+                    photoWorkerRunning = true;
+                    startWorker = true;
+                }
+            }
+            if (startWorker && !ThreadPool.QueueUserWorkItem(delegate { ProcessVerifiedPhotoQueue(); }))
+            {
+                lock (photoWorkerLock)
+                {
+                    foreach (Dictionary<string, object> candidate in queuedVerifiedPhotos) photoFilesInFlight.Remove(StringFrom(candidate, "file"));
+                    queuedVerifiedPhotos.Clear();
+                    photoWorkerRunning = false;
+                }
+                LogEmblem("Could not schedule the verified vehicle photo cache.");
+            }
+        }
+
+        private void ProcessVerifiedPhotoQueue()
+        {
+            while (true)
+            {
+                List<Dictionary<string, object>> batch;
+                lock (photoWorkerLock)
+                {
+                    if (queuedVerifiedPhotos.Count == 0)
+                    {
+                        photoWorkerRunning = false;
+                        return;
+                    }
+                    batch = queuedVerifiedPhotos.ToList();
+                    queuedVerifiedPhotos.Clear();
+                }
+
+                bool mediaChanged = false;
+                foreach (Dictionary<string, object> candidate in batch)
+                {
+                    string file = StringFrom(candidate, "file");
+                    bool downloaded = false;
+                    try
+                    {
+                        downloaded = CacheVerifiedPhoto(candidate);
+                        if (downloaded)
+                        {
+                            mediaChanged = true;
+                            LogEmblem("Cached verified vehicle photo: " + file + ".");
+                        }
+                    }
+                    catch (Exception ex) { LogEmblem("Verified vehicle photo " + file + " was not cached: " + ex.Message); }
+                    lock (photoWorkerLock)
+                    {
+                        photoFilesInFlight.Remove(file);
+                        if (downloaded || FindGaragePhoto(file) != null) photoRetryAfter.Remove(file);
+                        else photoRetryAfter[file] = DateTime.UtcNow.AddMinutes(5);
+                    }
+                }
+                if (mediaChanged)
+                {
+                    lock (cacheLock) cachedCatalog = null;
+                    if (mediaUpdated != null) try { mediaUpdated(); } catch { }
+                }
+            }
+        }
+
+        private bool CacheVerifiedPhoto(Dictionary<string, object> candidate)
+        {
+            if (!Object.Equals(GetValue(candidate, "verified"), true)) return false;
+            string file = StringFrom(candidate, "file");
+            Uri uri;
+            if (!Regex.IsMatch(file, "^[a-z0-9_-]{1,64}$", RegexOptions.IgnoreCase) ||
+                !TryVerifiedPhotoUri(StringFrom(candidate, "url"), out uri)) return false;
+            if (FindGaragePhoto(file) != null) return false;
+
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(uri);
+            request.Method = "GET";
+            request.Accept = "image/jpeg,image/png,image/webp";
+            request.UserAgent = "LSPDFR Police Tablet/1.0";
+            request.AllowAutoRedirect = false;
+            request.Timeout = 15000;
+            request.ReadWriteTimeout = 15000;
+            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+            {
+                string contentType = (response.ContentType ?? String.Empty).Split(';')[0].Trim().ToLowerInvariant();
+                if (response.StatusCode != HttpStatusCode.OK || !contentType.StartsWith("image/", StringComparison.Ordinal))
+                    throw new InvalidDataException("Source did not return an image.");
+                if (response.ContentLength > 6 * 1024 * 1024) throw new InvalidDataException("Source image exceeds 6 MB.");
+                byte[] bytes;
+                using (Stream input = response.GetResponseStream())
+                using (MemoryStream output = new MemoryStream())
+                {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        if (output.Length + read > 6 * 1024 * 1024) throw new InvalidDataException("Source image exceeds 6 MB.");
+                        output.Write(buffer, 0, read);
+                    }
+                    bytes = output.ToArray();
+                }
+                string extension = PhotoExtension(bytes, contentType);
+                if (extension == null) throw new InvalidDataException("Image bytes do not match a supported image format.");
+                string directory = Path.Combine(dataRoot, "garage-photos");
+                Directory.CreateDirectory(directory);
+                string destination = Path.Combine(directory, file + extension);
+                string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.WriteAllBytes(temporary, bytes);
+                    if (File.Exists(destination)) File.Replace(temporary, destination, null);
+                    else File.Move(temporary, destination);
+                }
+                finally { if (File.Exists(temporary)) File.Delete(temporary); }
+                return true;
+            }
+        }
+
+        private static bool TryVerifiedPhotoUri(string value, out Uri uri)
+        {
+            uri = null;
+            Uri parsed;
+            if (!Uri.TryCreate(value, UriKind.Absolute, out parsed) || parsed.Scheme != Uri.UriSchemeHttps ||
+                !String.Equals(parsed.Host, "img.gta5-mods.com", StringComparison.OrdinalIgnoreCase) ||
+                !parsed.IsDefaultPort || !String.IsNullOrEmpty(parsed.UserInfo) || !String.IsNullOrEmpty(parsed.Fragment)) return false;
+            uri = parsed;
+            return true;
+        }
+
+        internal static bool IsAllowedVehiclePhotoUrl(string value)
+        {
+            Uri uri;
+            return TryVerifiedPhotoUri(value, out uri);
+        }
+
+        internal static string PhotoExtension(byte[] bytes, string contentType)
+        {
+            if (bytes == null || bytes.Length < 12) return null;
+            // Some verified GTA5-Mods CDN variants label PNG payloads as image/webp.
+            // Trust the image signature for the local extension; Content-Type has already
+            // been checked as image/* before this method is called.
+            if (bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) return ".jpg";
+            if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4e && bytes[3] == 0x47 &&
+                bytes[4] == 0x0d && bytes[5] == 0x0a && bytes[6] == 0x1a && bytes[7] == 0x0a) return ".png";
+            if (Encoding.ASCII.GetString(bytes, 0, 4) == "RIFF" && Encoding.ASCII.GetString(bytes, 8, 4) == "WEBP") return ".webp";
+            return null;
         }
 
         private string FindCaptureFile(string agency, string model)
