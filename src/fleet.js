@@ -59,7 +59,11 @@ function vehicleVisual(vehicle, dataPath, decisions) {
   const localFile = candidate && safeId(candidate.file) + '.webp';
   const visual = localFile && fs.existsSync(path.join(dataPath, 'garage-photos', localFile))
     ? { image: '/garage-photos/' + localFile, source: candidate.source || vehicle.packSource, credit: candidate.credit } : null;
-  return reviewVisual(visual, decisions['vehicle:' + vehicle.id]);
+  const decision = decisions['vehicle:' + vehicle.id];
+  if (candidate?.verified === true && decision !== 'rejected' && decision?.state !== 'rejected') {
+    return visual ? { ...visual, state: 'approved' } : { state: 'missing' };
+  }
+  return reviewVisual(visual, decision);
 }
 
 // Official emblems are versioned assets; legacy imports remain readable for migration.

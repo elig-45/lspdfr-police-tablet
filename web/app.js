@@ -445,8 +445,11 @@
     const list = el('agency-list');
     list.replaceChildren();
     const allButton = document.createElement('button');
+    allButton.type = 'button';
     allButton.className = 'agency-item' + (state.selectedAgency === 'all' ? ' is-active' : '');
-    allButton.innerHTML = '<span class="agency-copy"><strong>Toute la flotte</strong><small>' + (state.catalog.vehicles || []).length + ' véhicules</small></span>';
+    allButton.setAttribute('aria-label', 'Toutes les agences, ' + (state.catalog.vehicles || []).length + ' véhicules');
+    allButton.title = 'Toutes les agences · ' + (state.catalog.vehicles || []).length + ' véhicules';
+    allButton.innerHTML = '<span class="agency-emblem-placeholder agency-all-mark" aria-hidden="true">TOUT</span><span class="agency-copy"><strong>Toutes</strong><small>' + (state.catalog.vehicles || []).length + '</small></span>';
     allButton.addEventListener('click', () => {
       state.selectedAgency = 'all';
       state.selectedVehicle = null;
@@ -456,14 +459,17 @@
 
     for (const agency of agencies) {
       const button = document.createElement('button');
+      button.type = 'button';
       button.className = 'agency-item' + (state.selectedAgency === agency.id ? ' is-active' : '');
       const count = (agency.vehicles || []).length;
       const emblemUrl = agency.visual?.state === 'approved' ? agency.visual.image : null;
       const emblem = emblemUrl
         ? '<img class="agency-emblem" src="' + escapeHtml(emblemUrl) + '" alt="" loading="lazy">'
-        : '';
-      const details = count + (count === 1 ? ' véhicule' : ' véhicules');
-      button.innerHTML = emblem + '<span class="agency-copy"><strong>' + escapeHtml(agency.name) + '</strong><small>' + escapeHtml(details) + '</small></span>';
+        : '<span class="agency-emblem-placeholder" aria-hidden="true"></span>';
+      const shortName = agency.shortName || agency.scriptName || agency.id;
+      button.setAttribute('aria-label', agency.name + ', ' + count + (count === 1 ? ' véhicule' : ' véhicules'));
+      button.title = agency.name + ' · ' + count + (count === 1 ? ' véhicule' : ' véhicules');
+      button.innerHTML = emblem + '<span class="agency-copy"><strong>' + escapeHtml(shortName) + '</strong><small>' + count + ' véh.</small></span>';
       button.addEventListener('click', () => {
         state.selectedAgency = agency.id;
         state.selectedVehicle = null;
@@ -476,7 +482,9 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'agency-item garage-unassigned' + (state.selectedAgency === 'unassigned' ? ' is-active' : '');
-      button.innerHTML = '<span class="agency-copy"><strong>Sans agence attribuée</strong><small>' + unassigned + ' véhicule(s)</small></span>';
+      button.setAttribute('aria-label', 'Sans agence attribuée, ' + unassigned + ' véhicules');
+      button.title = 'Sans agence attribuée · ' + unassigned + ' véhicules';
+      button.innerHTML = '<span class="agency-emblem-placeholder agency-all-mark" aria-hidden="true">—</span><span class="agency-copy"><strong>Sans agence</strong><small>' + unassigned + '</small></span>';
       button.addEventListener('click', () => {
         state.selectedAgency = 'unassigned';
         state.selectedVehicle = null;
@@ -565,10 +573,15 @@
       card.className = 'vehicle-card' + (state.selectedVehicle && state.selectedVehicle.id === vehicle.id ? ' is-selected' : '');
       card.tabIndex = 0;
       const photoUrl = vehicle.photoAvailable ? vehicle.photoUrl : '';
-      const photoStatus = vehicle.visual?.state === 'candidate' ? 'Photo à valider' : 'Photo manquante';
+      const photoStatus = vehicle.visual?.state === 'candidate' ? 'Photo à valider' : 'Capture à réaliser';
       const photo = photoUrl
-        ? '<img class="is-photo" src="' + escapeHtml(photoUrl) + '" alt="" loading="lazy">'
+        ? '<img class="is-photo" src="' + escapeHtml(photoUrl) + '" alt="Photo en jeu de ' + escapeHtml(vehicle.name || vehicle.spawnId) + '" loading="lazy">'
         : '<div class="photo-missing"><small>' + photoStatus + '</small></div>';
+      const photoCredit = vehicle.visual?.credit || '';
+      const photoSource = vehicle.visual?.source || '';
+      const photoOrigin = photoUrl && photoCredit
+        ? '<span class="photo-origin' + (photoSource ? '' : ' is-uploaded') + '" title="' + escapeHtml(photoCredit + (photoSource ? ' · ' + photoSource : '')) + '">' + (photoSource ? 'Photo du pack' : 'Capture locale') + '</span>'
+        : '';
       const tags = [...new Set([...(vehicle.units || []), ...(vehicle.categories || []).map(category => CATEGORY_LABELS[category] || category)])]
         .map(label => '<span class="vehicle-tag">' + escapeHtml(label) + '</span>').join('');
       const availability = vehicle.spawnable === false
@@ -577,6 +590,7 @@
       card.innerHTML =
         '<div class="vehicle-photo">' + photo +
           (vehicle.agencyShortName ? '<span class="vehicle-agency-tag">' + escapeHtml(vehicle.agencyShortName) + '</span>' : '') +
+          photoOrigin +
           availability +
           '<button class="vehicle-fav' + (isFavorite(vehicle) ? ' is-favorite' : '') + '" aria-label="Favori" title="Favori">' + (isFavorite(vehicle) ? '★' : '☆') + '</button>' +
         '</div><div class="vehicle-info"><h3>' + escapeHtml(vehicle.name || vehicle.model) + '</h3><span class="spawn-id">' + escapeHtml(vehicle.spawnId) + '</span>' +
