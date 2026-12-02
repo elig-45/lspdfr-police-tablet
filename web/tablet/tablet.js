@@ -156,10 +156,11 @@ async function startTablet() {
     main.append(section);
     return section;
   }
-  const control = panel('control', 'Contrôle', 'LSPDFR · Stop The Ped');
-  const controlModes = make('div', 'tablet-modes', '<button type="button" class="outline-button" aria-pressed="true">Contrôle</button><button type="button" class="outline-button" aria-pressed="false">Dossiers</button>');
+  const control = panel('control', 'Dossiers et recherches', 'Registre de patrouille');
+  const controlTitle = control.querySelector('h1');
+  const controlModes = make('div', 'tablet-modes is-hidden', '<button type="button" class="outline-button" aria-pressed="false">Contrôle en cours</button><button type="button" class="outline-button" aria-pressed="true">Dossiers</button>');
   control.querySelector('.section-heading').append(controlModes);
-  const controlLayout = make('div', 'tablet-integration tablet-control-layout', `
+  const controlLayout = make('div', 'tablet-integration tablet-control-layout is-hidden', `
     <article class="subject-file" aria-labelledby="subject-name">
       <header class="subject-file-header"><span>Fiche individuelle</span><strong id="subject-state">Sans dossier</strong></header>
       <div class="subject-identity">
@@ -181,50 +182,70 @@ async function startTablet() {
       <section id="subject-checks" class="subject-context is-hidden"><h3>Résultats du contrôle</h3><dl id="subject-check-record" class="tablet-record"></dl></section>
     </article>
     <div class="subject-actions"><h2>Actions de contrôle</h2><div class="tablet-integration-actions"></div></div>`);
-  const directActions = [
-    ['inspect', 'Relever l’identité', 'id-card'], ['plate', 'Vérifier la plaque', 'car-outline'],
-    ['cuff', 'Menotter', 'lock-outline'], ['exit', 'Faire sortir', 'car-door'],
-    ['alcohol', 'Indicateur d’alcool', 'test-tube'], ['drugs', 'Indicateur de stupéfiants', 'test-tube'],
-    ['release', 'Libérer', 'lock-open-variant-outline']
+  const actionGroups = [
+    ['Identité et véhicule', [
+      ['inspect', 'Relever l’identité', 'id-card'], ['plate', 'Vérifier la plaque', 'car-outline']
+    ]],
+    ['Prise en charge', [
+      ['exit', 'Faire sortir', 'car-door'], ['cuff', 'Menotter', 'lock-outline'], ['release', 'Libérer', 'lock-open-variant-outline']
+    ]],
+    ['Dépistage · Stop The Ped', [
+      ['alcohol', 'Indicateur d’alcool', 'test-tube'], ['drugs', 'Indicateur de stupéfiants', 'test-tube']
+    ]]
   ];
   const controls = controlLayout.querySelector('.tablet-integration-actions');
-  const controlGroups = [
-    commandGroup('Documents'), commandGroup('Prise en charge'), commandGroup('Indicateurs Stop The Ped')
-  ];
-  controls.append(...controlGroups);
-  for (const [command, label, glyph] of directActions) {
-    const button = make('button', 'tablet-shortcut tablet-direct', '<span class="tablet-action-icon">' +
-      icon(glyph) + '</span><strong>' + label + '</strong>');
+  const controlGroups = actionGroups.map(([title, actions]) => commandGroup(title, ...actions.map(([command, label, glyph]) => {
+    const button = make('button', 'tablet-shortcut tablet-direct', icon(glyph) + '<strong>' + label + '</strong>');
     button.dataset.control = command;
-    button.disabled = true;
     button.addEventListener('click', () => document.dispatchEvent(new CustomEvent('terminal:command', {
-      detail: { action: 'control.' + command, payload: { subjectId: latestStatus?.game?.controlTarget?.subjectId } }
+      detail: { action: 'control.' + command, payload: { subjectId: activeControlTarget()?.subjectId } }
     })));
-    const group = command === 'inspect' || command === 'plate' ? 0
-      : command === 'alcohol' || command === 'drugs' ? 2 : 1;
-    controlGroups[group].lastElementChild.append(button);
-  }
+    return button;
+  })));
+  controls.append(...controlGroups);
   control.append(controlLayout);
 
-  const directory = make('div', 'tablet-integration is-hidden', `
-    <aside><h2>Recherche</h2><form id="tablet-search" class="tablet-record-search">
-      <select id="tablet-search-type" aria-label="Type de recherche"><option value="name">Individu</option><option value="plate">Plaque</option><option value="model">Véhicule</option></select>
-      <input id="tablet-search-text" type="search" aria-label="Recherche dans les dossiers" placeholder="Nom, plaque ou modèle">
-      <button class="primary-button">Rechercher</button>
-    </form><p>Dossiers relevés depuis ce terminal pendant la session.</p></aside>
-    <div class="tablet-results" id="tablet-record-results"></div>`);
+  const directory = make('div', 'record-directory', `
+    <section class="record-query" aria-labelledby="record-query-title">
+      <h2 id="record-query-title">Consulter le registre</h2>
+      <div class="record-search-modes" role="group" aria-label="Type de dossier">
+        <button type="button" class="outline-button" data-record-type="person" aria-pressed="true">${icon('account-outline')} Personnes</button>
+        <button type="button" class="outline-button" data-record-type="vehicle" aria-pressed="false">${icon('car-outline')} Plaques</button>
+      </div>
+      <form id="tablet-search" class="tablet-record-search">
+        <label id="tablet-search-label" for="tablet-search-text">Nom ou prénom</label>
+        <input id="tablet-search-text" type="search" placeholder="Saisir un nom ou un prénom" autocomplete="off">
+        <button class="primary-button" type="submit">Rechercher</button>
+      </form>
+      <p>Identités et plaques relevées en patrouille, enregistrées dans ce navigateur.</p>
+    </section>
+    <section class="tablet-results" aria-labelledby="record-results-title">
+      <header class="mdt-card-header"><h2 id="record-results-title">Fiches récentes</h2><span id="record-results-count" role="status"></span></header>
+      <div id="tablet-record-results" class="record-results-list"></div>
+    </section>`);
   control.append(directory);
   const [controlMode, recordsMode] = controlModes.querySelectorAll('button');
-  function showControlMode(showDirectory) {
-    controlMode.setAttribute('aria-pressed', String(!showDirectory));
-    recordsMode.setAttribute('aria-pressed', String(showDirectory));
-    controlLayout.classList.toggle('is-hidden', showDirectory);
-    directory.classList.toggle('is-hidden', !showDirectory);
+  let browseDuringControl = false;
+  function activeControlTarget() {
+    const game = latestStatus?.game;
+    return latestStatus?.gameConnected && game?.trafficControl ? game.controlTarget : null;
   }
-  controlMode.addEventListener('click', () => showControlMode(false));
-  recordsMode.addEventListener('click', () => showControlMode(true));
+  function updateControlView() {
+    const hasTarget = Boolean(activeControlTarget()?.subjectId);
+    const showLiveControl = hasTarget && !browseDuringControl;
+    const title = showLiveControl ? 'Contrôle en cours' : 'Dossiers et recherches';
+    if (controlTitle.textContent !== title) controlTitle.textContent = title;
+    controlModes.classList.toggle('is-hidden', !hasTarget);
+    controlMode.setAttribute('aria-pressed', String(showLiveControl));
+    recordsMode.setAttribute('aria-pressed', String(!showLiveControl));
+    controlLayout.classList.toggle('is-hidden', !showLiveControl);
+    directory.classList.toggle('is-hidden', showLiveControl);
+  }
+  controlMode.addEventListener('click', () => { browseDuringControl = false; updateControlView(); });
+  recordsMode.addEventListener('click', () => { browseDuringControl = true; updateControlView(); });
 
-  const records = new Map();
+  const archiveKey = 'police-tablet-records-v1';
+  const archive = new Map();
   const portraits = new Map();
   const portraitStorage = 'police-tablet-portraits';
   try {
@@ -236,12 +257,14 @@ async function startTablet() {
   const identityFields = ['forename', 'surname', 'birthDate', 'gender', 'timesStopped', 'citations', 'advisory'];
   const vehicleFields = ['plate', 'model', 'owner', 'registration', 'insurance'];
   const checkFields = ['alcoholOverLimit', 'underDrugsInfluence'];
+  let searchType = 'person';
   const fields = {
     forename: 'Prénom', surname: 'Nom', birthDate: 'Naissance', gender: 'Sexe', license: 'Permis',
     timesStopped: 'Contrôles enregistrés', advisory: 'Signalement',
     wanted: 'Recherché', citations: 'Contraventions', plate: 'Plaque', model: 'Véhicule',
     owner: 'Titulaire', registration: 'Immatriculation', insurance: 'Assurance',
-    alcoholOverLimit: 'Alcool au-dessus de la limite', underDrugsInfluence: 'Sous stupéfiants', arrested: 'Arrêté'
+    alcoholOverLimit: 'Alcool au-dessus de la limite', underDrugsInfluence: 'Sous stupéfiants', arrested: 'Arrêté',
+    contact: 'Personne contrôlée'
   };
   function showRecord(target, record, selection = Object.keys(fields)) {
     target.replaceChildren();
@@ -258,11 +281,56 @@ async function startTablet() {
     if (typeof value === 'boolean') return value ? 'Oui' : 'Non';
     if (field === 'gender') return { Male: 'Masculin', Female: 'Féminin' }[value] || value;
     if (field === 'license') return { Valid: 'Valide', Expired: 'Expiré', Suspended: 'Suspendu', Revoked: 'Révoqué', None: 'Aucun' }[value] || value;
+    if (field === 'registration' || field === 'insurance') {
+      return { valid: 'Valide', expired: 'Expirée', invalid: 'Invalide', none: 'Aucune' }[String(value).toLowerCase()] || value;
+    }
     if (field === 'birthDate' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split('-').reverse().join('/');
     return String(value);
   }
   function recordKey(record) {
     return record?.name && record.birthDate ? JSON.stringify([record.name, record.birthDate]) : null;
+  }
+  const normalizePlate = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const normalizeName = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  function loadArchive(value) {
+    try {
+      const entries = JSON.parse(value || '[]');
+      archive.clear();
+      for (const [key, entry] of entries) {
+        if (typeof key === 'string' && ['person', 'vehicle'].includes(entry?.type) && entry.data) archive.set(key, entry);
+      }
+    } catch { /* The register remains available in memory if storage is unavailable. */ }
+  }
+  try { loadArchive(localStorage.getItem(archiveKey)); } catch {}
+  window.addEventListener('storage', event => {
+    if (event.key !== archiveKey) return;
+    loadArchive(event.newValue);
+    showSearchResults();
+  });
+  function archiveControl(record) {
+    const person = recordKey(record);
+    const plate = normalizePlate(record.plate);
+    const entries = [
+      [person, 'person', ['name', ...identityFields, 'wanted', 'license', 'arrested', 'plate', 'model', ...checkFields]],
+      [plate, 'vehicle', [...vehicleFields, 'contact']]
+    ];
+    let updated = false;
+    for (const [id, type, selection] of entries) {
+      if (!id) continue;
+      const key = type + ':' + id;
+      const previous = archive.get(key)?.data;
+      const data = { ...previous };
+      for (const field of selection) {
+        const value = field === 'contact' ? record.name : record[field];
+        if (value !== undefined && value !== null && value !== '') data[field] = value;
+      }
+      if (JSON.stringify(data) === JSON.stringify(previous)) continue;
+      archive.set(key, { type, data, recordedAt: Date.now() });
+      updated = true;
+    }
+    if (!updated) return;
+    try { localStorage.setItem(archiveKey, JSON.stringify([...archive])); } catch {}
+    showSearchResults();
   }
   function showPortrait(img, placeholder, photo) {
     img.classList.toggle('is-hidden', !photo);
@@ -373,40 +441,76 @@ async function startTablet() {
     showSubject();
     showSearchResults();
   });
-  function showSearchResults(event) {
-    event?.preventDefault();
-    const field = at('tablet-search-type').value;
-    const query = at('tablet-search-text').value.trim().toLocaleLowerCase();
-    const results = [...records.values()].reverse().filter(row =>
-      !query || String(row[field] || '').toLocaleLowerCase().includes(query));
+  const searchInput = at('tablet-search-text');
+  const recordTypes = [...directory.querySelectorAll('[data-record-type]')];
+  const recordDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+  function showSearchResults() {
+    const text = searchInput.value.trim();
+    const query = searchType === 'person' ? normalizeName(text).split(/\s+/).filter(Boolean) : normalizePlate(text);
+    const matches = [...archive].filter(([, entry]) => {
+      if (entry.type !== searchType) return false;
+      if (searchType === 'vehicle') return !text || (query && normalizePlate(entry.data.plate).includes(query));
+      const name = normalizeName(entry.data.name);
+      return query.every(word => name.includes(word));
+    }).sort(([, a], [, b]) => b.recordedAt - a.recordedAt);
     const target = at('tablet-record-results');
+    const openCards = new Set([...target.querySelectorAll('details[open]')].map(card => card.dataset.recordKey));
+    at('record-results-title').textContent = text ? 'Résultats de recherche' : 'Fiches récentes';
+    at('record-results-count').textContent = matches.length + (matches.length === 1 ? ' fiche' : ' fiches');
     target.replaceChildren();
-    for (const result of results) {
-      const card = make('article', 'tablet-record-card', '<header><h2></h2></header><dl class="tablet-record"></dl>');
-      card.querySelector('h2').textContent = result.name || result.plate || 'Individu contrôlé';
+    for (const [key, { data: result, recordedAt }] of matches) {
+      const card = make('details', 'tablet-record-card', '<summary><span><strong></strong><small></small></span></summary><dl class="tablet-record"></dl>');
+      card.dataset.recordKey = key;
+      card.open = matches.length === 1 || openCards.has(key);
+      card.querySelector('strong').textContent = result.name || result.plate;
+      const description = searchType === 'vehicle' ? result.model : result.birthDate && 'Né(e) le ' + formatField('birthDate', result.birthDate);
+      card.querySelector('small').textContent = [description, Number.isFinite(recordedAt) && recordDate.format(recordedAt)].filter(Boolean).join(' · ');
       const photo = portraits.get(recordKey(result));
       if (photo) {
         const thumb = make('img', 'subject-directory-photo', '');
-        thumb.alt = 'Portrait du dossier';
+        thumb.alt = '';
         thumb.src = photo;
-        card.querySelector('header').prepend(thumb);
+        card.querySelector('summary').prepend(thumb);
       }
       showRecord(card.lastElementChild, result);
       target.append(card);
     }
-    if (!results.length) target.textContent = records.size ? 'Aucun dossier correspondant.' : 'Relève une identité dans Contrôle pour créer un dossier.';
+    if (!matches.length) {
+      const empty = make('div', 'record-empty', '<h3></h3><p></p>');
+      empty.firstElementChild.textContent = text ? 'Aucune fiche correspondante' : 'Aucune fiche enregistrée';
+      empty.lastElementChild.textContent = text ? 'Vérifie la saisie ou essaie avec une partie du nom ou de la plaque.'
+        : 'Les identités et les plaques relevées pendant tes contrôles apparaîtront ici.';
+      target.append(empty);
+    }
   }
-  at('tablet-search').addEventListener('submit', showSearchResults);
+  for (const button of recordTypes) button.addEventListener('click', () => {
+    if (searchType === button.dataset.recordType) return;
+    searchType = button.dataset.recordType;
+    for (const option of recordTypes) option.setAttribute('aria-pressed', String(option === button));
+    const vehicle = searchType === 'vehicle';
+    at('tablet-search-label').textContent = vehicle ? 'Numéro de plaque' : 'Nom ou prénom';
+    searchInput.placeholder = vehicle ? 'Saisir une plaque' : 'Saisir un nom ou un prénom';
+    searchInput.value = '';
+    searchInput.autocapitalize = vehicle ? 'characters' : 'words';
+    showSearchResults();
+    searchInput.focus();
+  });
+  at('tablet-search').addEventListener('submit', event => {
+    event.preventDefault();
+    showSearchResults();
+  });
+  searchInput.addEventListener('input', () => {
+    if (!searchInput.value) showSearchResults();
+  });
   showSearchResults();
   function updateControlButtons() {
     const game = latestStatus?.game;
-    const target = game?.controlTarget;
+    const target = activeControlTarget();
     for (const button of controls.querySelectorAll('[data-control]')) {
       const command = button.dataset.control;
       const needsStp = command === 'alcohol' || command === 'drugs';
       let reason = '';
-      if (!game?.trafficControl) reason = 'Prends ton service dans LSPDFR.';
-      else if (command !== 'inspect' && !target) reason = 'Aucun individu contrôlé à portée.';
+      if (!target) reason = 'Aucun individu contrôlé à portée.';
       else if (needsStp && !game.stopThePedAvailable) reason = 'Stop The Ped est indisponible.';
       else if (command === 'plate' && !target?.plate) reason = 'Aucun véhicule associé.';
       else if (command === 'release' && !target?.arrested) reason = 'L’individu n’est pas arrêté.';
@@ -414,31 +518,30 @@ async function startTablet() {
       else if (command === 'cuff' && target?.inVehicle) reason = 'Fais d’abord sortir l’individu du véhicule.';
       else if (command === 'exit' && !target?.inVehicle) reason = 'L’individu est déjà hors du véhicule.';
       button.disabled = Boolean(reason);
-      button.title = reason;
+      button.classList.toggle('is-hidden', Boolean(reason));
     }
-    at('control-hint').textContent = game?.trafficControl
-      ? target ? 'Individu contrôlé détecté par le jeu.' : 'Approche-toi d’un individu déjà contrôlé en jeu.'
-      : 'Prends ton service pour activer les contrôles directs.';
-    if (!target && currentRecord) {
-      at('subject-state').textContent = 'Hors portée';
-      at('subject-state').classList.remove('is-alert');
+    for (const group of controlGroups) {
+      group.classList.toggle('is-hidden', !group.querySelector('[data-control]:not([disabled])'));
     }
+    at('control-hint').textContent = target?.inVehicle ? 'Individu à bord de son véhicule.' : 'Individu contrôlé à proximité.';
   }
   function applyControlRecord(record) {
+    if (!record.subjectId) return;
     if (currentRecord?.subjectId !== record.subjectId ||
         (record.name && currentRecord?.name && recordKey(record) !== recordKey(currentRecord))) currentRecord = {};
+    if (normalizePlate(currentRecord.plate) !== normalizePlate(record.plate)) {
+      for (const field of vehicleFields) delete currentRecord[field];
+    }
     currentRecord = { ...currentRecord, ...record };
-    const key = recordKey(currentRecord) || currentRecord.subjectId;
-    records.set(key, currentRecord);
+    archiveControl(currentRecord);
     showSubject();
-    showSearchResults();
-    updateControlButtons();
   }
   document.addEventListener('terminal:result', ({ detail }) => {
     if (!detail.ok || !detail.action?.startsWith('control.') || !detail.record) return;
-    const target = latestStatus?.game?.controlTarget;
+    const target = activeControlTarget();
     if (target && target.subjectId !== detail.record.subjectId) return;
-    applyControlRecord(detail.record);
+    if (target) applyControlRecord(detail.record);
+    else archiveControl(detail.record);
   });
   at('panel-garage').querySelector('h1').textContent = 'Garage';
   const garageOptions = at('panel-garage').querySelector('.garage-options');
@@ -459,11 +562,18 @@ async function startTablet() {
   });
   document.addEventListener('terminal:status', ({ detail }) => {
     latestStatus = detail;
-    const target = detail.game?.controlTarget;
+    const target = activeControlTarget();
     const nextTargetSnapshot = target ? JSON.stringify(target) : '';
     if (nextTargetSnapshot !== lastTargetSnapshot) {
       lastTargetSnapshot = nextTargetSnapshot;
       if (target) applyControlRecord(target);
+      else {
+        currentRecord = null;
+        browseDuringControl = false;
+        if (crop.open) crop.close();
+        showSubject();
+      }
+      updateControlView();
     }
     updateControlButtons();
     const game = detail.game;
