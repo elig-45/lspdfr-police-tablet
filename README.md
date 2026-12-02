@@ -18,9 +18,9 @@ La [présentation du projet](docs/presentation.md) contient le texte promotionne
 - **Dispatch** utilise les API de LSPDFR et d’Ultimate Backup quand l’adaptateur LSPDFR y a accès. Les Code 2/3, le SWAT et l’appui aérien choisissent le type de réponse selon la présence d’une poursuite. Dans Ultimate Backup `1.8.7.1`, l’appui aérien passe par l’unité `AirUnit` de LSPDFR. Le Panic Button envoie la demande dès l’appui.
 - **Interventions** affiche les callouts enregistrés pendant la prise de service, avec recherche et filtre par pack. La demande utilise `Functions.StartCallout` et suit le flux radio de LSPDFR. Le registre est lu uniquement sur l’assembly LSPDFR vérifié localement. Après une mise à jour de LSPDFR, la liste reste indisponible jusqu’à vérification du nouveau registre.
 - **Contrôle** ouvre les dossiers de patrouille par défaut. Recherche une personne par nom ou prénom, ou retrouve un véhicule par sa plaque. Les relevés du pont LSPDFR restent consultables après actualisation dans le même navigateur, même hors service. Lorsqu’un individu contrôlé est à portée, la tablette affiche sa fiche et les actions adaptées. Le bouton **Dossiers** reste disponible pendant le contrôle. Le registre couvre les relevés de la tablette. Les dossiers judiciaires de CompuLite restent dans CompuLite.
-- **Garage** lit les loadouts de `lspdfr/data/agency.xml` et peut inventorier les `vehicles*.meta` des DLC sous `mods/update/x64/dlcpacks`. Les entrées sont marquées chargées ou non selon `dlclist.xml`. Le serveur refuse le spawn d’un DLC non chargé; le pont vérifie également le modèle dans les ressources du jeu.
+- **Garage** regroupe les loadouts de base et personnalisés de LSPDFR avec les véhicules des DLC indexés. Les unités se filtrent dans leur agence, et les packs ont leur propre filtre. La recherche accepte un nom, et un spawn ID exact se recherche dans toute la flotte. Pour un ID absent de l’index, **Essayer ce spawn ID** demande au pont de vérifier le modèle dans les ressources chargées de GTA V.
 - **Live Map** : le panneau accepte deux fonds. La carte native, assemblée depuis les six textures `minimap_sea`, reste conservée localement comme repli (2048 × 3072, zoom 0–3). Le plan routier haute résolution peut être importé depuis `gtadb.org` en local (zoom 0–5, source jusqu’à 1 pixel par mètre), avec attribution CC BY 4.0 et révision épinglée. Les coordonnées de cette pyramide utilisent le repère du monde GTA centré sur (0, 0); l’alignement de la position du joueur doit encore être confirmé dans une session de jeu.
-- Les aperçus générés par `npm run vehicle-previews` sont des rendus locaux des modèles YFT et textures installés, clairement étiquetés comme tels. Une photo importée depuis une partie les remplace dans la galerie; un véhicule dont le rendu garde des textures manquantes n’est pas publié comme aperçu complet.
+- **Visuels à vérifier** réunit les écussons et photos proposés, leurs sources et les visuels encore manquants. Valide ou écarte chaque proposition, ou importe une image depuis le navigateur. Les décisions et fichiers restent sur le PC hôte.
 - Les commandes Stop The Ped et CompuLite utilisent la touche configurée dans leur fichier INI, uniquement comme repli lorsque leurs API publiques n’exposent pas de méthode d’ouverture. Le jeu doit être au premier plan; pour CompuLite, GTA doit aussi reconnaître le véhicule occupé comme véhicule de police. Le pont indique que la touche a été transmise, sans prétendre avoir vérifié l’ouverture du menu.
 
 Le catalogue tient compte de `dlclist.xml`. Un pack présent sur le disque mais absent de cette liste peut rester visible, avec son bouton de spawn désactivé.
@@ -48,7 +48,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\start.ps1
 ```
 
-Le script installe les dépendances npm et prépare la carte native si nécessaire. Pour l’export des écussons, il vérifie qu’aucune archive OpenIV n’est en édition. Si la vérification ou le scan est indisponible, il réutilise le cache. Il affiche ensuite les adresses du PC sur le réseau local et détecte une instance du terminal déjà en cours.
+Le script installe les dépendances npm et prépare la carte native si nécessaire lorsque OpenIV n’édite aucune archive. Il affiche ensuite les adresses du PC sur le réseau local et détecte une instance du terminal déjà en cours.
 
 Sur Android, ouvre `http://ADRESSE-DU-PC:8787` depuis le même réseau. Le panneau s’ouvre directement et les commandes deviennent disponibles dès que le bridge envoie des données. Si Windows bloque la connexion, autorise Node.js sur le réseau privé depuis l’invite Windows.
 
@@ -85,9 +85,9 @@ npm run map:game
 
 Le catalogue RPF se rafraîchit avec le bouton **Actualiser** de Garage, uniquement lorsque le contrôle confirme qu’OpenIV n’édite aucune archive. Le scan réunit les paquets DLC de `update\x64\dlcpacks` et `mods\update\x64\dlcpacks`; pour un même chemin d’archive, la copie de `mods` est prioritaire. Les métadonnées sont extraites temporairement dans le dossier local de l’application puis supprimées; l’inventaire synthétique est conservé dans `data\dlc-inventory.json`.
 
-Pour générer les aperçus du catalogue complet, lance `npm run vehicle-previews`. Le premier passage construit ou actualise l’index RAGE de toutes les archives locales, puis rend les modèles YFT trouvés et résout leurs textures depuis les ressources installées. L’index, les caches, les images et le manifeste sont stockés sous `%LOCALAPPDATA%\LSPDFRMobileCommand\data`; les véhicules sans modèle exact ou dont les textures restent incomplètes sont détaillés dans `previews\manifest.json`. L’index initial peut prendre plusieurs minutes; les passages suivants ne rescannent que les archives modifiées.
+Pour mettre en cache les photos proposées, lance `npm run garage-photos`. Le script lit les références vérifiées dans `data/garage-sources.json` et télécharge uniquement les fichiers absents. La galerie utilise les photos approuvées ou importées. Les images et décisions sont conservées sous `%LOCALAPPDATA%\LSPDFRMobileCommand\data`.
 
-Les écussons sont générés avec `npm run emblems`. Le script lit `agency.xml`, extrait les textures GTA vérifiées et rend le modèle de badge FIB défini dans cette installation. La tablette présente l’écusson du LSPD hors service et celui de l’agence active à la prise de service, lorsqu’il est disponible. Les agences sans écusson vérifié s’affichent sous leur nom. Les pictogrammes de l’interface proviennent de [Material Design Icons](https://pictogrammers.com/library/mdi/) et sont servis localement.
+Les agences du Garage affichent l’écusson validé lorsqu’il existe. La tablette présente l’écusson du LSPD hors service et celui de l’agence active à la prise de service, lorsqu’il est disponible. Les pictogrammes de l’interface proviennent de [Material Design Icons](https://pictogrammers.com/library/mdi/) et sont servis localement.
 
 Pour compiler le pont avec les références locales détectées :
 
@@ -128,7 +128,7 @@ Le module remplaçable couvre les commandes C# et la lecture du jeu. Le chargeme
 - Stop The Ped et CompuLite n’ont pas fourni de méthode publique d’ouverture utilisable dans les versions détectées; leur repli est le raccourci défini dans leur INI. Le statut de réussite confirme l’envoi de la touche, pas l’ouverture de leur interface.
 - Les renforts K9 passent par l’API d’Ultimate Backup, faute d’un type K9 natif dans l’API LSPDFR détectée.
 - Les positions affichées sont limitées aux entités réellement accessibles via LSPDFR et Ultimate Backup. Les renforts Ultimate Backup sont trouvés avec son prédicat `isUltimateBackupCop` sur les peds présents dans le monde; les unités non spawnées et les cibles de callouts tiers sans getter de position restent indisponibles. Aucun faux marqueur n'est créé.
-- Les écussons exportés proviennent des textures et modèles locaux référencés par les agences. Les autres restent en initiales; les images de rang ou les icônes génériques ne sont pas présentées comme des écussons. La galerie distingue les photos importées des rendus hors-jeu générés depuis les modèles installés.
+- Les sources des photos des packs sont indiquées dans le registre des visuels. Un véhicule sans photo reste disponible dans la recherche et le catalogue.
 
 ## Outils et sources
 

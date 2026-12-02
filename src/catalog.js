@@ -211,22 +211,8 @@ function readInventory(dataPath, gamePath) {
   } catch (_) { return null; }
 }
 
-function attachPreviewMetadata(catalog, dataPath) {
-  for (const vehicle of catalog.vehicles || []) {
-    const agency = safeId(vehicle.agencyId);
-    const model = safeId(vehicle.model);
-    const previewPath = path.join(dataPath, 'previews', agency, model + '.webp');
-    vehicle.previewUrl = fs.existsSync(previewPath)
-      ? '/previews/' + encodeURIComponent(agency) + '/' + encodeURIComponent(model) + '.webp'
-      : null;
-    vehicle.previewAvailable = !!vehicle.previewUrl;
-    vehicle.previewSource = vehicle.previewAvailable ? 'Rendu local des ressources GTA' : null;
-  }
-  return catalog;
-}
-
 function mergeInventory(base, inventory, dataPath) {
-  if (!inventory || !Array.isArray(inventory.vehicles)) return attachPreviewMetadata(base, dataPath);
+  if (!inventory || !Array.isArray(inventory.vehicles)) return base;
   const agenciesById = new Map(base.agencies.map(agency => [agency.id, agency]));
   const vehiclesById = new Map(base.vehicles.map(vehicle => [vehicle.id, vehicle]));
   const existingByModel = new Map();
@@ -284,7 +270,7 @@ function mergeInventory(base, inventory, dataPath) {
   base.dlcWarnings = inventory.warnings || [];
   base.vehicleSource = 'LSPDFR agency.xml + véhicules des archives dlcpacks RPF';
   base.vehicleCoverage = 'Véhicules configurés et modèles trouvés dans les DLC installés; seuls les DLC déclarés dans dlclist.xml sont activables.';
-  return attachPreviewMetadata(base, dataPath);
+  return base;
 }
 
 async function scanInstalled(gamePath, dataPath) {
@@ -411,6 +397,27 @@ function scan(gamePath, dataPath) {
   } catch (error) {
     scanError = error.message;
   }
+  const customRoot = path.join(path.dirname(agencyFile), 'custom');
+  const customFiles = filesNamed(customRoot, /^agency(?:[_-].+)?\.xml$/i).sort();
+  const agenciesById = new Map(parsed.agencies.map(agency => [agency.id, agency]));
+  const vehiclesById = new Map(parsed.vehicles.map(vehicle => [vehicle.id, vehicle]));
+  for (const file of customFiles) {
+    let custom;
+    try { custom = parseAgencyXml(fs.readFileSync(file, 'utf8')); } catch { continue; }
+    for (const agency of custom.agencies) {
+      const previous = agenciesById.get(agency.id);
+      if (previous) previous.vehicles = [...new Set([...previous.vehicles, ...agency.vehicles])];
+      else agenciesById.set(agency.id, agency);
+    }
+    for (const vehicle of custom.vehicles) {
+      const previous = vehiclesById.get(vehicle.id);
+      if (!previous) vehiclesById.set(vehicle.id, { ...vehicle, source: path.relative(gamePath, file).replace(/\\/g, '/') });
+      else for (const field of ['loadouts', 'categories', 'liveries', 'extras']) {
+        previous[field] = [...new Set([...previous[field], ...vehicle[field]])];
+      }
+    }
+  }
+  parsed = { agencies: [...agenciesById.values()], vehicles: [...vehiclesById.values()] };
 
   for (const vehicle of parsed.vehicles) {
     const agency = safeId(vehicle.agencyId);
@@ -432,7 +439,7 @@ function scan(gamePath, dataPath) {
     source: agencyFile,
     sourceReadable: !scanError,
     scanError,
-    vehicleSource: 'LSPDFR agency.xml configured loadouts',
+    vehicleSource: 'Loadouts LSPDFR de base et personnalisés',
     vehicleCoverage: 'DLC RPF inventory has not been refreshed yet.',
     agencies: parsed.agencies,
     vehicles: parsed.vehicles,

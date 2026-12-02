@@ -488,3 +488,98 @@ main { padding: 19px 24px 16px; }
   .callout-layout { grid-template-columns: 1fr; }
   .callout-scroll { max-height: 48dvh; }
 }
+
+/* Garage catalogue and visual review */
+#panel-garage .section-heading { flex-wrap: wrap; }
+#panel-garage .catalog-meta { flex-wrap: wrap; justify-content: flex-start; }
+#panel-garage .garage-toolbar { flex-wrap: wrap; align-items: stretch; }
+#panel-garage .garage-toolbar .search-wrap { flex: 1 1 100%; }
+#panel-garage .garage-toolbar select { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+#panel-garage .view-count { align-self: center; }
+#panel-garage .agency-list { min-height: 0; }
+#panel-garage .garage-unassigned { border-top: 1px solid var(--line); }
+#panel-garage .vehicle-card { cursor: pointer; }
+#panel-garage .vehicle-info h3 { white-space: normal; overflow-wrap: anywhere; }
+#panel-garage .vehicle-pack { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; overflow-wrap: anywhere; }
+#panel-garage .spawn-id { font-size: 12px; }
+#panel-garage .photo-missing small { color: var(--muted); font-size: 12px; letter-spacing: 0; text-transform: none; }
+.tablet-shell #panel-garage .vehicle-photo { background: var(--panel-raised); }
+.tablet-shell #panel-garage .vehicle-photo img { object-fit: cover; }
+.garage-manual {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel-raised);
+  border-bottom: 1px solid var(--line);
+}
+.garage-manual p { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.garage-review {
+  width: min(940px, calc(100vw - 24px));
+  height: min(740px, calc(100dvh - 24px));
+  padding: 0;
+  border: 1px solid var(--line-bright);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  overflow: hidden;
+}
+.garage-review[open] { display: flex; flex-direction: column; }
+.garage-review::backdrop { background: #101923bd; }
+.garage-review > header, .garage-review-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.garage-review > header h2 { margin: 0; font-size: clamp(17px, 3vw, 23px); }
+.garage-review-tools :is(input, select) {
+  flex: 1 1 150px;
+  min-height: 44px;
+  min-width: 0;
+  padding: 7px 8px;
+  color: var(--text);
+  border: 1px solid var(--line-bright);
+  border-radius: 4px;
+  background: var(--panel-soft);
+  font-size: 14px;
+}
+.garage-review-note { margin: 7px 14px; color: var(--muted); font-size: 13px; }
+.garage-review-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.garage-review-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+}
+.garage-review-list > li:has(> img) { grid-template-columns: minmax(80px, 145px) minmax(0, 1fr) auto; }
+.garage-review-image { width: 100%; max-height: 102px; aspect-ratio: 16 / 9; object-fit: contain; background: var(--panel-raised); border-radius: 3px; }
+.garage-review-entry { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.garage-review-entry p, .garage-review-entry small { margin: 0; color: var(--muted); font-size: 12px; }
+.garage-review-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px 8px; }
+.garage-review-actions a { display: inline-flex; align-items: center; min-height: 44px; color: var(--brass-bright); font-size: 13px; }
+.garage-review-import { display: inline-flex; align-items: center; position: relative; overflow: hidden; }
+.garage-review-import input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.garage-review-import:focus-within { outline: 2px solid var(--brass); outline-offset: 2px; }
+@media (max-width: 680px) {
+  .garage-review-list > li, .garage-review-list > li:has(> img) { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .garage-review-list > li:has(> img) { grid-template-columns: 90px minmax(0, 1fr); }
+  .garage-review-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .garage-review-tools { padding-block: 6px; }
+  .garage-review-tools :is(input, select) { flex-basis: 110px; }
+}

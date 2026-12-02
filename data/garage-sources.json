@@ -1,0 +1,401 @@
+{
+  "packs": {
+    "11john11_sapo_pack": {
+      "name": "San Andreas Policing Overhaul",
+      "source": "https://www.lcpdfr.com/downloads/gta5mods/vehiclemodels/51142-san-andreas-policing-overhaul-vehicle-pack-lspd-lssd-more/",
+      "vehicles": {
+        "policeold": [
+          "lspd",
+          "Vapid Stanier rétro",
+          "classic"
+        ],
+        "policeslick": [
+          "lspd",
+          "Vapid Stanier Slicktop",
+          "unmarked"
+        ],
+        "poltarv": [
+          "lspd",
+          "Chieftain",
+          "tactical"
+        ],
+        "polbuffalo2": [
+          "lspd",
+          "Buffalo SX banalisé",
+          "unmarked"
+        ],
+        "polscout": [
+          "lspd",
+          "Vapid Scout",
+          "suv"
+        ],
+        "police3": [
+          "lspd",
+          "Vapid Warrant",
+          "patrol"
+        ],
+        "sheriffold": [
+          "lssd",
+          "Vapid Stanier rétro",
+          "classic"
+        ],
+        "sheriffscout": [
+          "lssd",
+          "Vapid Scout",
+          "suv"
+        ],
+        "sheriffmav": [
+          "lssd",
+          "Maverick",
+          "air"
+        ],
+        "sheriffdet": [
+          "lssd",
+          "Alamo banalisé",
+          "unmarked"
+        ],
+        "sheriffdet2": [
+          "lssd",
+          "Vapid Stanier banalisé",
+          "unmarked"
+        ],
+        "sherifftarv": [
+          "lssd",
+          "Chieftain",
+          "tactical"
+        ],
+        "noosecar": [
+          "noose",
+          "Vapid Stanier",
+          "patrol"
+        ],
+        "spranger": [
+          "sapr",
+          "Alamo des Rangers",
+          "offroad"
+        ],
+        "pbus": [
+          "saspa",
+          "Prison Bus",
+          "transport"
+        ],
+        "afpolice": [
+          "usaf",
+          "Vapid Warrant",
+          "patrol"
+        ]
+      }
+    },
+    "jmbearcat": {
+      "name": "Brute Centurion",
+      "source": "https://www.gta5-mods.com/vehicles/lore-bearcat",
+      "vehicles": {
+        "centurion": [
+          null,
+          "Brute Centurion · stock",
+          "tactical"
+        ],
+        "riot3": [
+          null,
+          "Brute Centurion · police générique",
+          "tactical"
+        ],
+        "centurionlspd": [
+          "lspd",
+          "Brute Centurion LSPD",
+          "tactical"
+        ],
+        "centurionlssd": [
+          "lssd",
+          "Brute Centurion LSSD",
+          "tactical"
+        ],
+        "centurionfib": [
+          "fib",
+          "Brute Centurion FIB",
+          "tactical"
+        ]
+      }
+    },
+    "bravopranger": {
+      "name": "San Andreas State Park Ranger Pack",
+      "source": "https://www.gta5-mods.com/vehicles/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens",
+      "agency": "sapr",
+      "vehicles": {
+        "prangerstanier": [
+          "sapr",
+          "Vapid Stanier"
+        ],
+        "prangerstanier2": [
+          "sapr",
+          "Vapid Stanier début 2000",
+          "classic"
+        ],
+        "prangeryo": [
+          "sapr",
+          "Yosemite"
+        ],
+        "prangerlr": [
+          "sapr",
+          "Landroamer"
+        ],
+        "prangerstalker": [
+          "sapr",
+          "Landstalker SWB"
+        ],
+        "prangeral": [
+          "sapr",
+          "Alamo"
+        ],
+        "prangerme": [
+          "sapr",
+          "Mesa SWB"
+        ],
+        "prangerbi": [
+          "sapr",
+          "Bison"
+        ],
+        "prangerbu": [
+          "sapr",
+          "Buffalo S"
+        ],
+        "prangersd": [
+          "sapr",
+          "Sadler SWB"
+        ],
+        "prangertor": [
+          "sapr",
+          "Torrence"
+        ],
+        "prangersct": [
+          "sapr",
+          "Scout"
+        ],
+        "proutlaw": [
+          "sapr",
+          "Outlaw ATV"
+        ],
+        "prangercara": [
+          "sapr",
+          "Caracara"
+        ],
+        "prangereveron": [
+          "sapr",
+          "Everon"
+        ],
+        "prangerverus": [
+          "sapr",
+          "Verus"
+        ],
+        "parkbf400": [
+          "sapr",
+          "BF400",
+          "motorcycle"
+        ],
+        "prangerlr2": [
+          "sapr",
+          "Landroamer Slicktop"
+        ],
+        "prangerbi2": [
+          "sapr",
+          "Bison SWB"
+        ],
+        "prangerme2": [
+          "sapr",
+          "Mesa SWB Anza Borrego"
+        ],
+        "prangerstalker2": [
+          "sapr",
+          "Landstalker SWB poursuite",
+          "highspeed"
+        ],
+        "prangeryo2": [
+          "sapr",
+          "Yosemite SWB Liberty"
+        ],
+        "prangeryo3": [
+          "sapr",
+          "Yosemite SWB LX2700"
+        ],
+        "prangerpat": [
+          "sapr",
+          "Patriot Classic",
+          "classic"
+        ],
+        "prangersm": [
+          "sapr",
+          "Seminole"
+        ],
+        "prangersm2": [
+          "sapr",
+          "Seminole Frontier"
+        ],
+        "prangersm3": [
+          "sapr",
+          "Seminole (variante)"
+        ],
+        "prangerlrold": [
+          "sapr",
+          "Landroamer début 2000",
+          "classic"
+        ],
+        "prangerplane": [
+          "sapr",
+          "Mammatus",
+          "air"
+        ],
+        "saspsteed": [
+          "sapr",
+          "Steed",
+          "classic"
+        ],
+        "prangeryok9": [
+          "sapr",
+          "Yosemite K9",
+          "k9"
+        ],
+        "prangerlrk9": [
+          "sapr",
+          "Landroamer K9",
+          "k9"
+        ],
+        "prangeralk9": [
+          "sapr",
+          "Alamo K9",
+          "k9"
+        ],
+        "prangerfc": [
+          "sapr",
+          "Freecrawler"
+        ],
+        "prangerri": [
+          "sapr",
+          "Riata"
+        ],
+        "prangerheli": [
+          "sapr",
+          "SuperVolito",
+          "air"
+        ],
+        "prangerpred": [
+          "sapr",
+          "Predator",
+          "marine"
+        ],
+        "parkstalker": [
+          "sapr",
+          "Landstalker LX"
+        ],
+        "parkbjxl": [
+          "sapr",
+          "BeeJay XL"
+        ],
+        "pranger": [
+          "sapr",
+          "Granger"
+        ],
+        "sasputil": [
+          "sapr",
+          "Maintenance 550SS",
+          "utility"
+        ],
+        "saspevutil": [
+          "sapr",
+          "Everon Utility",
+          "utility"
+        ],
+        "saspyoutil": [
+          "sapr",
+          "Yosemite Utility",
+          "utility"
+        ],
+        "saspskutil": [
+          "sapr",
+          "Sandking Utility",
+          "utility"
+        ]
+      }
+    },
+    "jmnoose": {
+      "name": "NOOSE Multi-Agency Pack",
+      "source": "https://www.gta5-mods.com/vehicles/noose",
+      "agency": "noose"
+    }
+  },
+  "agencyCandidates": {
+    "lspd": {
+      "image": "/emblems/lspd.webp",
+      "credit": "Rockstar Games · web_lossantospolicedept"
+    },
+    "lssd": {
+      "image": "/emblems/lssd.webp",
+      "credit": "Rockstar Games · dia_police"
+    },
+    "noose": {
+      "image": "/emblems/noose.webp",
+      "credit": "Rockstar Games · web_nationalofficeofsecurityenforcement"
+    }
+  },
+  "photoCandidates": {
+    "jmbearcat|centurion": {
+      "file": "jmbearcat-centurion",
+      "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-7.jpg",
+      "credit": "Jacobmaate · Brute Centurion"
+    },
+    "jmbearcat|riot3": {
+      "file": "jmbearcat-riot3",
+      "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-1.jpg",
+      "credit": "Jacobmaate · Brute Centurion"
+    },
+    "jmbearcat|centurionlspd": {
+      "file": "jmbearcat-centurionlspd",
+      "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-10.jpg",
+      "credit": "Jacobmaate · Brute Centurion"
+    },
+    "jmbearcat|centurionlssd": {
+      "file": "jmbearcat-centurionlssd",
+      "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-11.jpg",
+      "credit": "Jacobmaate · Brute Centurion"
+    },
+    "jmbearcat|centurionfib": {
+      "file": "jmbearcat-centurionfib",
+      "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-14.jpg",
+      "credit": "Jacobmaate · Brute Centurion"
+    },
+    "11john11_sapo_pack|afpolice": {
+      "file": "11john11_sapo_pack-afpolice",
+      "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-policing-overhaul-vehicle-pack-lspd-lssd-more-add-on-replace/3701cb-usaf.png",
+      "credit": "11john11 et Pieske · SAPO"
+    },
+    "bravopranger|prangerbu": {
+      "file": "bravopranger-prangerbu",
+      "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/da57e6-GTA5_2021_05_17_11_46_21_119.jpg",
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+    },
+    "bravopranger|prangerplane": {
+      "file": "bravopranger-prangerplane",
+      "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/da57e6-GTA5_2021_05_15_14_24_17_480.jpg",
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+    },
+    "bravopranger|parkbf400": {
+      "file": "bravopranger-parkbf400",
+      "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/306d87-271590_20210220015550_1.jpg",
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+    },
+    "bravopranger|saspsteed": {
+      "file": "bravopranger-saspsteed",
+      "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/cbb824-271590_20201013125703_1.jpg",
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+    },
+    "bravopranger|prangerverus": {
+      "file": "bravopranger-prangerverus",
+      "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/a89617-271590_20210218014739_1.jpg",
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+    },
+    "bravopranger|proutlaw": {
+      "file": "bravopranger-proutlaw",
+      "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/cbb824-271590_20201020124840_1.png",
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+    }
+  }
+}

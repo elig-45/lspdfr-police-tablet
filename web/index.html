@@ -110,7 +110,7 @@
       <section id="panel-garage" class="panel">
         <div class="section-heading">
           <div><p id="garage-agency-kicker" class="eyebrow">Véhicules · Flotte des agences</p><h1>Véhicules de service</h1></div>
-          <div class="catalog-meta"><strong id="catalog-count">0</strong><span>véhicules indexés</span><button id="refresh-catalog" class="outline-button">↻ Actualiser</button></div>
+          <div class="catalog-meta"><strong id="catalog-count">0</strong><span>véhicules indexés</span><button id="garage-review-open" class="outline-button">Visuels à vérifier</button><button id="refresh-catalog" class="outline-button">↻ Actualiser</button></div>
         </div>
         <div class="garage-layout">
           <aside class="agency-column">
@@ -121,10 +121,14 @@
 
           <div class="vehicle-column">
             <div class="garage-toolbar">
-              <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="vehicle-search" type="search" placeholder="Rechercher un modèle ou une agence" autocomplete="off"></div>
+              <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="vehicle-search" type="search" aria-label="Rechercher par nom ou spawn ID" placeholder="Nom du véhicule ou spawn ID" autocomplete="off"></div>
               <select id="category-filter" aria-label="Filtrer par catégorie"><option value="">Toutes catégories</option></select>
+              <select id="garage-pack-filter" aria-label="Filtrer par pack"><option value="">Tous les packs</option></select>
               <select id="collection-filter" aria-label="Filtrer les favoris et véhicules récents"><option value="all">Tous</option><option value="favorites">Favoris</option><option value="recent">Récents</option></select>
               <div class="view-count"><span id="vehicle-count">0</span> résultats</div>
+            </div>
+            <div class="garage-manual is-hidden" id="garage-manual">
+              <p id="garage-manual-label"></p><button id="garage-manual-spawn" class="outline-button" type="button">Essayer ce spawn ID</button>
             </div>
             <div class="garage-options">
               <label>Spawn
@@ -221,6 +225,16 @@
       </section>
     </main>
 
+    <dialog id="garage-review" class="garage-review" aria-labelledby="garage-review-title">
+      <header><h2 id="garage-review-title">Visuels à vérifier</h2><form method="dialog"><button class="outline-button">Fermer</button></form></header>
+      <div class="garage-review-tools">
+        <select id="garage-review-kind" aria-label="Type de visuel"><option value="agency">Écussons d’agence</option><option value="vehicle">Photos de véhicules</option></select>
+        <select id="garage-review-state" aria-label="État du visuel"><option value="pending">À valider ou manquants</option><option value="candidate">Propositions</option><option value="missing">Manquants</option><option value="all">Tous les visuels</option></select>
+        <input id="garage-review-query" type="search" aria-label="Rechercher dans les visuels" placeholder="Agence, véhicule ou spawn ID">
+      </div>
+      <p class="garage-review-note" id="garage-review-count" role="status"></p>
+      <ul class="garage-review-list" id="garage-review-list"></ul>
+    </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <div id="connection-modal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="connection-title">
       <div class="modal-card connection-modal-card"><button id="connection-close" class="modal-close" aria-label="Fermer">×</button><p class="eyebrow">Liaison locale</p><h2 id="connection-title">État de la liaison</h2><dl><div><dt>Terminal web</dt><dd id="service-status">—</dd></div><div><dt>Plugin RAGE</dt><dd id="plugin-status">—</dd></div><div><dt>GTA / LSPDFR</dt><dd id="game-status">—</dd></div><div><dt>API LSPDFR</dt><dd id="lspdfr-api-status">—</dd></div><div><dt>Agence active</dt><dd id="agency-api-status">—</dd></div><div><dt>API poursuites</dt><dd id="pursuit-api-status">—</dd></div><div><dt>API renforts UB</dt><dd id="backup-api-status">—</dd></div><div><dt>Carte</dt><dd id="map-status">—</dd></div></dl></div>

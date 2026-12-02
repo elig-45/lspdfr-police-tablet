@@ -294,6 +294,7 @@ namespace LSPDFRMobileCommandBridge
                 throw new InvalidOperationException("The module did not return a game snapshot.");
             state["developmentRevision"] = logic.Revision;
             state["gameSession"] = GameSession;
+            state["manualVehicleSpawn"] = true;
             return serializer.Serialize(state);
         }
 #endif
@@ -303,6 +304,12 @@ namespace LSPDFRMobileCommandBridge
             try
             {
                 if (!dutyReady) throw new InvalidOperationException("La prise de service LSPDFR est en cours.");
+                if (GetString(command, "action") == "vehicle.spawn" && command.ContainsKey("payload"))
+                {
+                    var payload = command["payload"] as Dictionary<string, object>;
+                    if (payload != null && payload.ContainsKey("manual") && System.Object.Equals(payload["manual"], true))
+                        ValidateVehicleModel(GetString(payload, "model"));
+                }
 #if LSPDFR_PLUGIN
                 if (activeLogic != null)
                 {
@@ -324,6 +331,7 @@ namespace LSPDFRMobileCommandBridge
         {
             Dictionary<string, object> state = new Dictionary<string, object>();
             state["pluginLoaded"] = true;
+            state["manualVehicleSpawn"] = true;
             state["lspdfrApiAvailable"] = LspdfrApi() != null;
 #if LSPDFR_PLUGIN
             state["registeredCallouts"] = CalloutCatalog.Snapshot();
@@ -913,13 +921,20 @@ namespace LSPDFRMobileCommandBridge
             if (dirt != null && dirt.CanWrite) dirt.SetValue(vehicle, Convert.ChangeType(0f, dirt.PropertyType, CultureInfo.InvariantCulture), null);
         }
 
-        private static void SpawnVehicle(Dictionary<string, object> payload)
+        private static Model ValidateVehicleModel(string name)
         {
-            string name = GetString(payload, "model");
             if (String.IsNullOrWhiteSpace(name) || name.Length > 48 || name.Any(c => !Char.IsLetterOrDigit(c) && c != '_'))
                 throw new InvalidOperationException("Spawn ID invalide.");
             Model model = new Model(name);
-            if (!model.IsValid || !model.IsInCdImage) throw new InvalidOperationException("Modèle absent des ressources chargées : " + name);
+            if (!model.IsValid || !model.IsInCdImage || !NativeFunction.CallByName<bool>("IS_MODEL_A_VEHICLE", model.Hash))
+                throw new InvalidOperationException("Aucun véhicule chargé avec ce spawn ID : " + name);
+            return model;
+        }
+
+        private static void SpawnVehicle(Dictionary<string, object> payload)
+        {
+            string name = GetString(payload, "model");
+            Model model = ValidateVehicleModel(name);
             model.Load();
             DateTime deadline = DateTime.UtcNow.AddSeconds(5);
             while (!model.IsLoaded && DateTime.UtcNow < deadline) GameFiber.Sleep(50);

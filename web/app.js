@@ -3,7 +3,8 @@
 (function () {
   const CATEGORY_LABELS = {
     patrol: 'Patrouille', tactical: 'Tactique', air: 'Aérien', motorcycle: 'Moto', suv: 'SUV', highspeed: 'Interception',
-    transport: 'Transport', offroad: 'Tout-terrain', unmarked: 'Banalisé', emergency: 'Secours'
+    transport: 'Transport', offroad: 'Tout-terrain', unmarked: 'Banalisé', emergency: 'Secours',
+    classic: 'Rétro', k9: 'Unité canine', marine: 'Maritime', utility: 'Service technique'
   };
   const AGENCY_PALETTES = {
     inactive: { accent: '#53687c', bright: '#d2dbe3', rgb: '83, 104, 124', bg: '#15191d', panel: '#20252b', raised: '#292f35', soft: '#1b2025', line: '#394148', lineBright: '#4b565f' },
@@ -20,6 +21,7 @@
     selectedAgency: 'all',
     selectedVehicle: null,
     category: '',
+    pack: '',
     search: '',
     favorites: new Set(JSON.parse(localStorage.getItem('sa-mobile-command-favorites') || '[]')),
     recentIds: JSON.parse(localStorage.getItem('sa-mobile-command-recent') || '[]'),
@@ -131,7 +133,8 @@
           ? 'Poursuite et Ultimate Backup requis' : 'Adaptateur LSPDFR en attente'
         : '';
     });
-    el('spawn-selected').disabled = !connected || !state.selectedVehicle;
+    el('spawn-selected').disabled = !connected || !state.selectedVehicle || state.selectedVehicle.spawnable === false;
+    el('garage-manual-spawn').disabled = !connected || !game.manualVehicleSpawn;
     const position = game.player;
     el('map-unit-coords').textContent = position && Number.isFinite(position.x) ? ('X ' + Number(position.x).toFixed(1) + ' · Y ' + Number(position.y).toFixed(1)) : 'Position indisponible';
     const entities = Array.isArray(game.entities) ? game.entities : [];
@@ -170,7 +173,8 @@
     const code = String(rawCode);
     const key = normalizeAgency(code);
     const agencies = state.catalog && Array.isArray(state.catalog.agencies) ? state.catalog.agencies : [];
-    const agency = agencies.find(item => [item.id, item.scriptName, item.shortName, item.name]
+    const alias = Object.entries(state.catalog?.agencyAliases || {}).find(([name]) => normalizeAgency(name) === key);
+    const agency = (alias && agencies.find(item => item.id === alias[1])) || agencies.find(item => [item.id, item.scriptName, item.shortName, item.name]
       .filter(Boolean).some(value => normalizeAgency(value) === key));
     return agency || { id: key, scriptName: code, shortName: code.toUpperCase(), name: code.toUpperCase(), emblemUrl: null };
   }
@@ -188,6 +192,7 @@
   }
 
   function tabletAgencyEmblem(agency) {
+    if (agency?.visual?.state === 'approved') return agency.visual.image;
     // Older exports assigned the Sheriff texture to every agency using dia_police.
     if (agency?.emblemDictionary === 'dia_police' && !/^lssd(?:_|$)/.test(agency.id)) return null;
     return agency?.emblemUrl;
@@ -409,25 +414,21 @@
     el('agency-count').textContent = String(agencies.length);
     renderAgencyList(agencies);
     renderCategoryFilter(vehicles);
+    renderPackFilter(vehicles);
     renderVehicleList(vehicles);
+    renderGarageReview();
     if (state.status) {
       const game = state.status.game || {};
       updateAgencyBranding(game, !!state.status.gameConnected, !!state.status.gameConnected && !!game.onDuty);
     }
   }
 
-  function agencyInitials(agency) {
-    const value = agency.shortName || agency.name || '?';
-    return value.replace(/[^A-Z0-9]/gi, '').slice(0, 5).toUpperCase();
-  }
-
   function renderAgencyList(agencies) {
     const list = el('agency-list');
-    const tablet = document.body.classList.contains('tablet-shell');
     list.replaceChildren();
     const allButton = document.createElement('button');
     allButton.className = 'agency-item' + (state.selectedAgency === 'all' ? ' is-active' : '');
-    allButton.innerHTML = (tablet ? '' : '<span class="agency-seal">ALL</span>') + '<span class="agency-copy"><strong>Toutes les agences</strong><small>' + (state.catalog.vehicles || []).length + ' entrées</small></span>';
+    allButton.innerHTML = '<span class="agency-copy"><strong>Toute la flotte</strong><small>' + (state.catalog.vehicles || []).length + ' véhicules</small></span>';
     allButton.addEventListener('click', () => {
       state.selectedAgency = 'all';
       state.selectedVehicle = null;
@@ -439,11 +440,11 @@
       const button = document.createElement('button');
       button.className = 'agency-item' + (state.selectedAgency === agency.id ? ' is-active' : '');
       const count = (agency.vehicles || []).length;
-      const emblemUrl = tablet ? tabletAgencyEmblem(agency) : agency.emblemUrl;
+      const emblemUrl = agency.visual?.state === 'approved' ? agency.visual.image : null;
       const emblem = emblemUrl
         ? '<img class="agency-emblem" src="' + escapeHtml(emblemUrl) + '" alt="" loading="lazy">'
-        : tablet ? '' : '<span class="agency-seal" title="Écusson absent des ressources locales">' + escapeHtml(agencyInitials(agency)) + '</span>';
-      const details = emblemUrl && !tablet ? 'ÉCUSSON LOCAL · ' + count + ' modèle(s)' : count + ' modèles';
+        : '';
+      const details = count + (count === 1 ? ' véhicule' : ' véhicules');
       button.innerHTML = emblem + '<span class="agency-copy"><strong>' + escapeHtml(agency.name) + '</strong><small>' + escapeHtml(details) + '</small></span>';
       button.addEventListener('click', () => {
         state.selectedAgency = agency.id;
@@ -452,36 +453,74 @@
       });
       list.appendChild(button);
     }
+    const unassigned = (state.catalog.vehicles || []).filter(vehicle => !vehicle.agencyId).length;
+    if (unassigned) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'agency-item garage-unassigned' + (state.selectedAgency === 'unassigned' ? ' is-active' : '');
+      button.innerHTML = '<span class="agency-copy"><strong>Sans agence attribuée</strong><small>' + unassigned + ' véhicule(s)</small></span>';
+      button.addEventListener('click', () => {
+        state.selectedAgency = 'unassigned';
+        state.selectedVehicle = null;
+        renderCatalog();
+      });
+      list.append(button);
+    }
   }
 
   function renderCategoryFilter(vehicles) {
     const select = el('category-filter');
     const chosen = select.value;
     const categories = new Set();
-    for (const item of vehicles) for (const category of item.categories || []) categories.add(category);
+    const units = new Set();
+    for (const item of vehicles) {
+      for (const category of item.categories || []) categories.add(category);
+      for (const unit of item.units || []) units.add(unit);
+    }
     select.replaceChildren(new Option('Toutes catégories', ''));
     Array.from(categories).sort().forEach(category => {
       select.add(new Option(CATEGORY_LABELS[category] || category, category));
     });
-    select.value = categories.has(chosen) ? chosen : '';
+    for (const unit of [...units].sort()) select.add(new Option('Unité · ' + unit, 'unit:' + unit));
+    select.value = [...select.options].some(option => option.value === chosen) ? chosen : '';
     state.category = select.value;
   }
 
+  function renderPackFilter(vehicles) {
+    const select = el('garage-pack-filter');
+    const packs = new Map(vehicles.filter(vehicle => vehicle.package).map(vehicle => [vehicle.package, vehicle.packName]));
+    select.replaceChildren(new Option('Tous les packs', ''));
+    for (const [id, label] of [...packs].sort((a, b) => a[1].localeCompare(b[1]))) select.add(new Option(label, id));
+    if (!packs.has(state.pack)) state.pack = '';
+    select.value = state.pack;
+  }
+
+  function matchingIds(vehicle) { return [vehicle.id, ...(vehicle.previousIds || [])]; }
+  function isFavorite(vehicle) { return matchingIds(vehicle).some(id => state.favorites.has(id)); }
+  function recentPosition(vehicle) { return state.recentIds.findIndex(id => matchingIds(vehicle).includes(id)); }
+  function searchKey(value) {
+    return String(value || '').normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+  }
+
   function filteredVehicles(vehicles) {
-    const query = state.search.trim().toLowerCase();
+    const query = searchKey(state.search);
+    const exact = query && vehicles.filter(vehicle => searchKey(vehicle.spawnId) === query);
+    if (exact?.length) return exact;
+    const terms = query.split(/\s+/).filter(Boolean);
     return vehicles.filter(vehicle => {
-      if (state.selectedAgency !== 'all' && vehicle.agencyId !== state.selectedAgency) return false;
-      if (state.category && !(vehicle.categories || []).includes(state.category)) return false;
-      if (state.collection === 'favorites' && !state.favorites.has(vehicle.id)) return false;
-      if (state.collection === 'recent' && !state.recentIds.includes(vehicle.id)) return false;
-      if (!query) return true;
-      return [vehicle.model, vehicle.spawnId, vehicle.agencyName, vehicle.agencyShortName, ...(vehicle.loadouts || [])]
-        .join(' ').toLowerCase().includes(query);
+      if (state.selectedAgency !== 'all' && (vehicle.agencyId || 'unassigned') !== state.selectedAgency) return false;
+      if (state.category.startsWith('unit:')) {
+        if (!(vehicle.units || []).includes(state.category.slice(5))) return false;
+      } else if (state.category && !(vehicle.categories || []).includes(state.category)) return false;
+      if (state.pack && vehicle.package !== state.pack) return false;
+      if (state.collection === 'favorites' && !isFavorite(vehicle)) return false;
+      if (state.collection === 'recent' && recentPosition(vehicle) < 0) return false;
+      const record = searchKey([vehicle.name, vehicle.model, vehicle.spawnId, vehicle.agencyName, vehicle.agencyShortName,
+        vehicle.packName, ...(vehicle.loadouts || []), ...(vehicle.units || [])].join(' '));
+      return terms.every(term => record.includes(term));
     }).sort((a, b) => {
-      if (state.collection === 'recent') return state.recentIds.indexOf(a.id) - state.recentIds.indexOf(b.id);
-      const favA = state.favorites.has(a.id) ? 1 : 0;
-      const favB = state.favorites.has(b.id) ? 1 : 0;
-      return favB - favA || a.model.localeCompare(b.model);
+      if (state.collection === 'recent') return recentPosition(a) - recentPosition(b);
+      return Number(isFavorite(b)) - Number(isFavorite(a)) || (a.name || a.model).localeCompare(b.name || b.model);
     });
   }
 
@@ -495,6 +534,10 @@
     const target = el('vehicle-grid');
     target.replaceChildren();
     const filtered = filteredVehicles(vehicles);
+    const manual = eligibleManualSpawn(vehicles);
+    el('garage-manual').classList.toggle('is-hidden', !manual);
+    if (manual) el('garage-manual-label').textContent = 'Essai dans GTA V · ' + manual;
+    el('garage-manual-spawn').disabled = !state.status?.gameConnected || !state.status?.game?.manualVehicleSpawn;
     el('vehicle-count').textContent = String(filtered.length);
     el('catalog-empty').classList.toggle('is-hidden', filtered.length > 0);
     target.classList.toggle('is-hidden', filtered.length === 0);
@@ -502,56 +545,123 @@
     for (const vehicle of filtered) {
       const card = document.createElement('article');
       card.className = 'vehicle-card' + (state.selectedVehicle && state.selectedVehicle.id === vehicle.id ? ' is-selected' : '');
-      const photoUrl = vehicle.photoAvailable ? vehicle.photoUrl : vehicle.previewAvailable ? vehicle.previewUrl : '';
-      const photoSource = vehicle.photoAvailable ? 'PHOTO IMPORTÉE' : vehicle.previewAvailable ? 'RENDU LOCAL · ACTIF GTA' : '';
+      card.tabIndex = 0;
+      const photoUrl = vehicle.photoAvailable ? vehicle.photoUrl : '';
+      const photoStatus = vehicle.visual?.state === 'candidate' ? 'Photo à valider' : 'Photo manquante';
       const photo = photoUrl
-        ? '<img class="' + (vehicle.photoAvailable ? 'is-photo' : 'is-rendered') + '" src="' + escapeHtml(photoUrl) + '" alt="' + escapeHtml(vehicle.photoAvailable ? 'Photo importée de ' + vehicle.model : 'Rendu local depuis les ressources GTA de ' + vehicle.model) + '" loading="lazy">' +
-          '<span class="photo-origin' + (vehicle.photoAvailable ? ' is-uploaded' : '') + '">' + photoSource + '</span>'
-        : '<div class="photo-missing"><span>' + escapeHtml(vehicle.model.slice(0, 2).toUpperCase()) + '</span><small>APERÇU INDISPONIBLE</small></div>';
-      const tags = (vehicle.categories || []).map(category => '<span class="vehicle-tag">' + escapeHtml(CATEGORY_LABELS[category] || category) + '</span>').join('');
+        ? '<img class="is-photo" src="' + escapeHtml(photoUrl) + '" alt="" loading="lazy">'
+        : '<div class="photo-missing"><small>' + photoStatus + '</small></div>';
+      const tags = [...new Set([...(vehicle.units || []), ...(vehicle.categories || []).map(category => CATEGORY_LABELS[category] || category)])]
+        .map(label => '<span class="vehicle-tag">' + escapeHtml(label) + '</span>').join('');
       const availability = vehicle.spawnable === false
         ? '<span class="vehicle-state is-unavailable">DLC non chargé</span>'
         : vehicle.isDlc ? '<span class="vehicle-state">DLC chargé</span>' : '';
       card.innerHTML =
         '<div class="vehicle-photo">' + photo +
-          '<span class="vehicle-agency-tag">' + escapeHtml(vehicle.agencyShortName) + '</span>' +
+          (vehicle.agencyShortName ? '<span class="vehicle-agency-tag">' + escapeHtml(vehicle.agencyShortName) + '</span>' : '') +
           availability +
-          '<button class="vehicle-fav' + (state.favorites.has(vehicle.id) ? ' is-favorite' : '') + '" aria-label="Favori" title="Favori">' + (state.favorites.has(vehicle.id) ? '★' : '☆') + '</button>' +
-          '<label class="photo-upload" title="Ajouter une capture réelle">Photo<input class="photo-input" type="file" accept="image/png,image/jpeg,image/webp"></label>' +
-        '</div><div class="vehicle-info"><h3>' + escapeHtml(vehicle.model) + '</h3><span class="spawn-id">SPAWN ID · ' + escapeHtml(vehicle.spawnId) + '</span><div class="vehicle-tags">' + tags + '</div></div>';
+          '<button class="vehicle-fav' + (isFavorite(vehicle) ? ' is-favorite' : '') + '" aria-label="Favori" title="Favori">' + (isFavorite(vehicle) ? '★' : '☆') + '</button>' +
+        '</div><div class="vehicle-info"><h3>' + escapeHtml(vehicle.name || vehicle.model) + '</h3><span class="spawn-id">' + escapeHtml(vehicle.spawnId) + '</span>' +
+        (vehicle.packName ? '<span class="vehicle-pack">' + escapeHtml(vehicle.packName) + '</span>' : '') + '<div class="vehicle-tags">' + tags + '</div></div>';
 
       card.addEventListener('click', event => {
-        if (event.target.closest('.vehicle-fav') || event.target.closest('.photo-upload')) return;
+        if (event.target.closest('.vehicle-fav')) return;
+        selectVehicle(vehicle);
+      });
+      card.addEventListener('keydown', event => {
+        if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
+        event.preventDefault();
         selectVehicle(vehicle);
       });
       card.querySelector('.vehicle-fav').addEventListener('click', event => {
         event.stopPropagation();
-        if (state.favorites.has(vehicle.id)) state.favorites.delete(vehicle.id);
+        if (isFavorite(vehicle)) matchingIds(vehicle).forEach(id => state.favorites.delete(id));
         else state.favorites.add(vehicle.id);
         localStorage.setItem('sa-mobile-command-favorites', JSON.stringify(Array.from(state.favorites)));
         renderVehicleList(vehicles);
-      });
-      const photoInput = card.querySelector('.photo-input');
-      photoInput.addEventListener('change', async () => {
-        const file = photoInput.files && photoInput.files[0];
-        if (!file) return;
-        try {
-          const response = await fetch('/api/catalog/photo?agency=' + encodeURIComponent(vehicle.agencyId) + '&model=' + encodeURIComponent(vehicle.model.toLowerCase()), {
-            method: 'POST',
-            headers: { Authorization: 'Bearer ' + state.token, 'Content-Type': file.type },
-            body: file
-          });
-          const body = await response.json();
-          if (!response.ok) throw new Error(body.error || 'Import refusé');
-          showToast('Capture enregistrée dans le catalogue local.');
-          await refreshCatalog();
-        } catch (error) { showToast(error.message, true); }
       });
       target.appendChild(card);
     }
     if (state.selectedVehicle && !filtered.some(item => item.id === state.selectedVehicle.id)) {
       state.selectedVehicle = null;
       updateSelectedVehicleControls();
+    }
+  }
+
+  function eligibleManualSpawn(vehicles) {
+    const query = state.search.trim();
+    return /^[a-zA-Z0-9_]{1,48}$/.test(query) &&
+      !vehicles.some(vehicle => vehicle.spawnId.toLowerCase() === query.toLowerCase()) ? query : null;
+  }
+
+  function renderGarageReview() {
+    if (!el('garage-review').open || !state.catalog) return;
+    const kind = el('garage-review-kind').value;
+    const filter = el('garage-review-state').value;
+    const query = searchKey(el('garage-review-query').value);
+    const entries = kind === 'agency' ? state.catalog.agencies : state.catalog.vehicles;
+    const matches = entries.filter(entry => {
+      const visual = entry.visual?.state || 'missing';
+      const text = searchKey([entry.name, entry.spawnId, entry.shortName, entry.agencyName, entry.packName].join(' '));
+      return text.includes(query) && (filter === 'all' || filter === visual || filter === 'pending' && visual !== 'approved');
+    }).sort((a, b) => Number(b.visual?.state === 'candidate') - Number(a.visual?.state === 'candidate') || a.name.localeCompare(b.name));
+    const list = el('garage-review-list');
+    list.replaceChildren();
+    el('garage-review-count').textContent = matches.length ? matches.length + ' visuel(s)' : 'Aucun visuel correspondant.';
+    for (const entry of matches) {
+      const visual = entry.visual || {};
+      const row = document.createElement('li');
+      row.innerHTML =
+        (visual.image ? '<img class="garage-review-image" src="' + escapeHtml(visual.image) + '" alt="" loading="lazy">' : '') +
+        '<div class="garage-review-entry"><strong>' + escapeHtml(entry.name) + '</strong><small>' +
+        escapeHtml([entry.spawnId, entry.agencyName, entry.packName].filter(Boolean).join(' · ')) +
+        '</small><p>' + (visual.state === 'candidate' ? 'À valider' : visual.state === 'approved' ? 'Validé' : 'Manquant') +
+        (visual.credit ? ' · ' + escapeHtml(visual.credit) : '') + '</p></div><div class="garage-review-actions"></div>';
+      const actions = row.querySelector('.garage-review-actions');
+      const source = visual.source || entry.packSource;
+      if (source) {
+        const link = document.createElement('a');
+        link.href = source;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'Voir la source';
+        actions.append(link);
+      }
+      if (visual.state === 'candidate') {
+        for (const [decision, label] of [['approved', 'Valider'], ['rejected', 'Écarter']]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'outline-button';
+          button.textContent = label;
+          button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+              await api('/api/catalog/media-review', { method: 'POST', body: JSON.stringify({ kind, id: entry.id, decision }) });
+              await loadCatalog();
+            } catch (error) {
+              button.disabled = false;
+              showToast(error.message, true);
+            }
+          });
+          actions.append(button);
+        }
+      }
+      const upload = document.createElement('label');
+      upload.className = 'outline-button garage-review-import';
+      upload.innerHTML = 'Importer<input aria-label="Importer un visuel" type="file" accept="image/png,image/jpeg,image/webp">';
+      upload.firstElementChild.addEventListener('change', async event => {
+        const file = event.target.files[0];
+        if (!file) return;
+        const agency = kind === 'agency' ? entry.id : entry.agencyId || 'unassigned';
+        const endpoint = kind === 'agency' ? 'emblem' : 'photo';
+        const params = new URLSearchParams({ agency, model: entry.spawnId?.toLowerCase() || '' });
+        try {
+          await api('/api/catalog/' + endpoint + '?' + params, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+          await loadCatalog();
+        } catch (error) { showToast(error.message, true); }
+      });
+      actions.append(upload);
+      list.append(row);
     }
   }
 
@@ -869,6 +979,21 @@
       state.category = event.target.value;
       if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
     });
+    el('garage-pack-filter').addEventListener('change', event => {
+      state.pack = event.target.value;
+      if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+    });
+    el('garage-manual-spawn').addEventListener('click', () => {
+      const model = eligibleManualSpawn(state.catalog?.vehicles || []);
+      if (model) sendCommand('vehicle.spawn', { model, manual: true, mode: el('spawn-mode').value });
+    });
+    el('garage-review-open').addEventListener('click', () => {
+      el('garage-review').showModal();
+      renderGarageReview();
+    });
+    for (const id of ['garage-review-kind', 'garage-review-state', 'garage-review-query']) {
+      el(id).addEventListener(id.endsWith('query') ? 'input' : 'change', renderGarageReview);
+    }
     el('collection-filter').addEventListener('change', event => {
       state.collection = event.target.value;
       if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
@@ -915,6 +1040,10 @@
   function start() {
     setupEvents();
     connectSocket();
+    if (new URLSearchParams(location.search).get('garage') === 'visuels') {
+      document.querySelector('.tab[data-tab="garage"]').click();
+      el('garage-review-open').click();
+    }
   }
 
   start();

@@ -9,6 +9,7 @@
     "tiles": "node tools/build-tiles.js",
     "map:game": "node tools/build-game-map.js",
     "emblems": "node tools/build-agency-emblems.js",
+    "garage-photos": "node tools/cache-garage-photos.js",
     "vehicle-previews": "node tools/build-vehicle-previews.js"
   },
   "dependencies": {

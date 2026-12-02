@@ -87,7 +87,7 @@ try {
   $OpenIVEditWindows = @(& powershell.exe -NoProfile -NonInteractive -File $OpenIVCheckScript)
   $OpenIVCheckCode = $LASTEXITCODE
   if ($OpenIVCheckCode -eq 9) {
-    Write-Warning ('OpenIV modifie une archive GTA V (' + ($OpenIVEditWindows -join ' · ') + '). Génération de carte et extraction des écussons ignorées; le serveur utilisera le cache local.')
+    Write-Warning ('OpenIV modifie une archive GTA V (' + ($OpenIVEditWindows -join ' · ') + '). Génération de carte ignorée; le serveur utilisera le cache local.')
   } elseif ($OpenIVCheckCode -ne 0) {
     throw 'Verification OpenIV impossible; scan GTA bloque.'
   } else {
@@ -97,9 +97,6 @@ try {
       if ($LASTEXITCODE -ne 0) { Write-Warning 'Carte locale indisponible; le serveur démarrera sans Live Map.' }
     }
 
-    Write-Host 'Extraction des écussons réellement référencés par les agences installées…' -ForegroundColor Cyan
-    npm run emblems
-    if ($LASTEXITCODE -ne 0) { Write-Warning 'Aucun nouvel écusson exporté; les initiales restent affichées pour les agences sans image vérifiée.' }
   }
 
   $addresses = Get-NetIPConfiguration -ErrorAction SilentlyContinue |

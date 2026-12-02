@@ -8,6 +8,7 @@ const path = require('path');
 const sharp = require('sharp');
 const { WebSocketServer, WebSocket } = require('ws');
 const catalogScanner = require('./src/catalog');
+const { buildFleet, saveDecision } = require('./src/fleet');
 const { assertOpenIVNotEditing, isOpenIVSafetyError } = require('./src/openiv-safety');
 
 const APP_NAME = 'LSPDFRMobileCommand';
@@ -197,7 +198,7 @@ function broadcast(type, data) {
 }
 
 function refreshCatalog() {
-  catalogCache = catalogScanner.scanWithCachedDlc(config.gamePath || '', DATA_DIR);
+  catalogCache = buildFleet(catalogScanner.scanWithCachedDlc(config.gamePath || '', DATA_DIR), DATA_DIR);
   return catalogCache;
 }
 
@@ -257,7 +258,7 @@ function serveCapture(res, segments) {
   const agency = safeSegment(segments[0]);
   const model = safeSegment(String(segments[1] || '').replace(/\.webp$/i, ''));
   if (!agency || !model || segments.length !== 2) return sendJson(res, 400, { error: 'invalid capture path' });
-  serveFile(res, path.join(DATA_DIR, 'captures', agency, model + '.webp'), 'private, max-age=3600');
+  serveFile(res, path.join(DATA_DIR, 'captures', agency, model + '.webp'), 'private, no-cache');
 }
 
 function servePreview(res, segments) {
@@ -271,6 +272,12 @@ function serveEmblem(res, segments) {
   const agency = safeSegment(String(segments[0] || '').replace(/\.webp$/i, ''));
   if (!agency || segments.length !== 1) return sendJson(res, 400, { error: 'invalid emblem path' });
   serveFile(res, path.join(DATA_DIR, 'emblems', agency + '.webp'), 'private, max-age=3600');
+}
+
+function serveGarageImage(res, pathname, folder) {
+  const key = safeSegment(pathname.slice(folder.length + 2).replace(/\.webp$/i, ''));
+  if (!key) return sendJson(res, 400, { error: 'invalid garage image' });
+  return serveFile(res, path.join(DATA_DIR, folder, key + '.webp'), 'private, no-cache');
 }
 
 async function externalRequest(req, res) {
@@ -304,7 +311,7 @@ async function externalRequest(req, res) {
     if (req.method === 'POST' && pathname === '/api/catalog/refresh') {
       try {
         await assertOpenIVNotEditing();
-        catalogCache = await catalogScanner.scanInstalled(config.gamePath || '', DATA_DIR);
+        catalogCache = buildFleet(await catalogScanner.scanInstalled(config.gamePath || '', DATA_DIR), DATA_DIR);
       } catch (error) {
         if (isOpenIVSafetyError(error)) {
           return sendJson(res, 409, { error: error.message, code: error.code });
@@ -317,22 +324,48 @@ async function externalRequest(req, res) {
       return sendJson(res, 200, catalogCache);
     }
 
-    if (req.method === 'POST' && pathname === '/api/catalog/photo') {
+    if (req.method === 'POST' && pathname === '/api/catalog/media-review') {
+      let body;
+      try { body = JSON.parse((await readBody(req, 4096)).toString('utf8')); }
+      catch { return sendJson(res, 400, { error: 'Révision illisible.' }); }
+      const { kind, id, decision } = body || {};
+      if (!['agency', 'vehicle'].includes(kind) || !['approved', 'rejected'].includes(decision))
+        return sendJson(res, 400, { error: 'Révision invalide.' });
+      if (!catalogCache) refreshCatalog();
+      const entry = catalogCache[kind === 'agency' ? 'agencies' : 'vehicles'].find(item => item.id === id);
+      if (!entry || !['candidate', 'approved'].includes(entry.visual?.state) || !entry.visual.image)
+        return sendJson(res, 404, { error: 'Aucun visuel à valider.' });
+      if (entry.visual.credit === 'Image importée')
+        return sendJson(res, 409, { error: 'Les fichiers importés sont validés par leur import.' });
+      saveDecision(DATA_DIR, kind + ':' + id, decision);
+      catalogCache = null;
+      broadcast('catalog', { mediaUpdated: true });
+      return sendJson(res, 200, { saved: true });
+    }
+
+    if (req.method === 'POST' && ['/api/catalog/photo', '/api/catalog/emblem'].includes(pathname)) {
       const agency = safeSegment(url.searchParams.get('agency'));
       const model = safeSegment(url.searchParams.get('model'));
+      const isEmblem = pathname.endsWith('/emblem');
       const contentType = String(req.headers['content-type'] || '').toLowerCase();
-      if (!agency || !model || !['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
+      if (!agency || (!isEmblem && !model) || !['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
         return sendJson(res, 415, { error: 'photo must be JPEG, PNG or WebP' });
       }
+      if (!catalogCache) refreshCatalog();
+      const valid = isEmblem ? catalogCache.agencies.some(item => item.id === agency)
+        : catalogCache.vehicles.some(item => (item.agencyId || 'unassigned') === agency && item.spawnId.toLowerCase() === model);
+      if (!valid) return sendJson(res, 404, { error: 'Agence ou véhicule absent du catalogue.' });
       try {
         const image = await readBody(req, MAX_CAPTURE_BYTES);
         if (!image.length) return sendJson(res, 400, { error: 'empty image' });
-        const targetDir = path.join(DATA_DIR, 'captures', agency);
+        const targetDir = isEmblem ? path.join(DATA_DIR, 'garage-emblems') : path.join(DATA_DIR, 'captures', agency);
+        const file = (isEmblem ? agency : model) + '.webp';
         fs.mkdirSync(targetDir, { recursive: true });
-        await sharp(image, { limitInputPixels: 45000000 }).rotate().resize({ width: 1400, height: 900, fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 84 }).toFile(path.join(targetDir, model + '.webp'));
+        const buffer = await sharp(image, { limitInputPixels: 45000000 }).rotate().resize({ width: isEmblem ? 480 : 1400, height: isEmblem ? 480 : 900, fit: 'inside', withoutEnlargement: true }).webp({ quality: 84 }).toBuffer();
+        fs.writeFileSync(path.join(targetDir, file), buffer);
         catalogCache = null;
-        return sendJson(res, 201, { saved: true, url: '/captures/' + agency + '/' + model + '.webp' });
+        broadcast('catalog', { mediaUpdated: true });
+        return sendJson(res, 201, { saved: true });
       } catch (error) {
         log('Photo import failed: ' + error.message);
         return sendJson(res, 400, { error: 'image could not be decoded' });
@@ -378,17 +411,20 @@ async function externalRequest(req, res) {
         }
       }
       if (body.action === 'vehicle.spawn') {
-        const model = String(body.payload && body.payload.model || '');
+        const payload = body.payload || {};
+        const model = String(payload.model || '');
         if (!/^[a-zA-Z0-9_]{1,48}$/.test(model)) return sendJson(res, 400, { error: 'invalid spawn ID' });
         if (!catalogCache) refreshCatalog();
-        const vehicle = catalogCache.vehicles.find(item => item.spawnId.toLowerCase() === model.toLowerCase());
-        if (!vehicle) return sendJson(res, 404, { error: 'vehicle is not indexed in the local catalog' });
-        if (vehicle.spawnable === false) return sendJson(res, 409, { error: 'DLC installé mais absent de dlclist.xml' });
-        const payload = body.payload || {};
-        if (payload.livery !== undefined && !(vehicle.liveries || []).includes(Number(payload.livery))) {
+        const modelMatches = catalogCache.vehicles.filter(item => item.spawnId.toLowerCase() === model.toLowerCase());
+        const vehicle = modelMatches.find(item => item.id === payload.vehicleId || item.previousIds.includes(payload.vehicleId)) || modelMatches[0];
+        if (!vehicle && payload.manual !== true) return sendJson(res, 404, { error: 'vehicle is not indexed in the local catalog' });
+        if (!vehicle && bridge.game.manualVehicleSpawn !== true)
+          return sendJson(res, 409, { error: 'Le spawn direct par ID exige le pont GTA à jour.' });
+        if (vehicle?.spawnable === false) return sendJson(res, 409, { error: 'DLC installé mais absent de dlclist.xml' });
+        if (payload.livery !== undefined && !(vehicle?.liveries || []).includes(Number(payload.livery))) {
           return sendJson(res, 400, { error: 'livery is not verified for this vehicle' });
         }
-        const allowedExtras = vehicle.extras || [];
+        const allowedExtras = vehicle?.extras || [];
         if (payload.extras !== undefined && (!Array.isArray(payload.extras) || payload.extras.some(extra => !allowedExtras.includes(Number(extra))))) {
           return sendJson(res, 400, { error: 'extras are not verified for this vehicle' });
         }
@@ -418,6 +454,8 @@ async function externalRequest(req, res) {
   if (pathname.startsWith('/captures/')) return serveCapture(res, pathname.slice('/captures/'.length).split('/'));
   if (pathname.startsWith('/previews/')) return servePreview(res, pathname.slice('/previews/'.length).split('/'));
   if (pathname.startsWith('/emblems/')) return serveEmblem(res, pathname.slice('/emblems/'.length).split('/'));
+  if (pathname.startsWith('/garage-photos/')) return serveGarageImage(res, pathname, 'garage-photos');
+  if (pathname.startsWith('/garage-emblems/')) return serveGarageImage(res, pathname, 'garage-emblems');
 
   let file = pathname === '/' ? path.join(WEB_DIR, 'index.html') : path.resolve(WEB_DIR, '.' + pathname);
   const relative = path.relative(WEB_DIR, file);
