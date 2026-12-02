@@ -22,6 +22,16 @@ namespace LSPDFRMobileCommandBridge
 
         internal void Run(int timeoutMilliseconds, Func<bool> isCancelled, params string[] args)
         {
+            RunInternal(timeoutMilliseconds, isCancelled, args);
+        }
+
+        internal string RunAndCapture(int timeoutMilliseconds, Func<bool> isCancelled, params string[] args)
+        {
+            return RunInternal(timeoutMilliseconds, isCancelled, args);
+        }
+
+        private string RunInternal(int timeoutMilliseconds, Func<bool> isCancelled, string[] args)
+        {
             Directory.CreateDirectory(keyCache);
             ProcessStartInfo start = new ProcessStartInfo(executable)
             {
@@ -41,8 +51,17 @@ namespace LSPDFRMobileCommandBridge
                 try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
                 StringBuilder stdout = new StringBuilder();
                 StringBuilder stderr = new StringBuilder();
-                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs) { if (eventArgs.Data != null) stdout.AppendLine(eventArgs.Data); };
-                process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs) { if (eventArgs.Data != null) stderr.AppendLine(eventArgs.Data); };
+                object outputLock = new object();
+                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs)
+                {
+                    if (eventArgs.Data == null) return;
+                    lock (outputLock) if (stdout.Length < 32 * 1024 * 1024) stdout.AppendLine(eventArgs.Data);
+                };
+                process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs)
+                {
+                    if (eventArgs.Data == null) return;
+                    lock (outputLock) if (stderr.Length < 8 * 1024 * 1024) stderr.AppendLine(eventArgs.Data);
+                };
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
                 DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
@@ -61,7 +80,13 @@ namespace LSPDFRMobileCommandBridge
                 }
                 process.WaitForExit();
                 if (process.ExitCode != 0)
-                    throw new InvalidOperationException("RAGE CLI exit " + process.ExitCode + ": " + stderr.ToString().Trim() + " " + stdout.ToString().Trim());
+                {
+                    string error;
+                    string output;
+                    lock (outputLock) { error = stderr.ToString().Trim(); output = stdout.ToString().Trim(); }
+                    throw new InvalidOperationException("RAGE CLI exit " + process.ExitCode + ": " + error + " " + output);
+                }
+                lock (outputLock) return stdout.ToString();
             }
         }
 
