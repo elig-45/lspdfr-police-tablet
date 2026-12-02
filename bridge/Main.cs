@@ -25,7 +25,7 @@ using Rage.Native;
 
 namespace LSPDFRMobileCommandBridge
 {
-    // Network I/O stays on a worker thread; GTA and LSPDFR run in the game fiber.
+    // The local C# transport runs on worker threads; GTA and LSPDFR calls stay in the game fiber.
     internal static class Bridge
     {
         private const string AppFolder = "LSPDFRMobileCommand";
@@ -40,7 +40,6 @@ namespace LSPDFRMobileCommandBridge
 #if RELOADABLE_MODULE
         internal static void ConfigureGameplay(string path) { gamePath = path; }
 #else
-        private const string BridgeBase = "http://127.0.0.1:8788";
         private static readonly string GameSession = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
 #if LSPDFR_PLUGIN
         private const string BridgeSource = "lspdfr";
@@ -51,18 +50,17 @@ namespace LSPDFRMobileCommandBridge
         private static readonly ConcurrentQueue<string> Results = new ConcurrentQueue<string>();
         private static volatile bool stopping;
         private static volatile bool dutyReady = BridgeSource == "rage";
+        private static int bridgePort = 8788;
+        private static NativeGameServer nativeServer;
 #if LSPDFR_PLUGIN
         private static volatile bool onDuty;
         private static DateTime dutyReadyAfter = DateTime.MaxValue;
 #endif
-        private static volatile HttpWebRequest activeNetworkRequest;
-        private static string bridgeSecret;
         private static string latestState;
-        private static Thread networkThread;
-        private static DateTime lastNetworkWarning = DateTime.MinValue;
 #if LSPDFR_PLUGIN
         private static DevelopmentReload.Logic activeLogic;
         private static DevelopmentReload.Logic lastCandidate;
+        private static Thread developmentReloadThread;
 #endif
 
         internal static void Start()
@@ -71,15 +69,18 @@ namespace LSPDFRMobileCommandBridge
             cachedUltimateBackupPeds.Clear();
             nextUltimateBackupWorldScan = DateTime.MinValue;
             LoadConfiguration();
-            Log("Plugin loaded (" + BridgeSource + "). Local bridge: " + (!String.IsNullOrEmpty(bridgeSecret) ? "configured" : "not configured"));
-            if (String.IsNullOrEmpty(bridgeSecret))
+            int nativePort = bridgePort + (BridgeSource == "lspdfr" ? 1 : 0);
+            try
             {
-                Log("Start the local web server once to create its bridge configuration, then reload this plugin.");
-                return;
+                nativeServer = new NativeGameServer(nativePort, BridgeSource, ReadLatestState, DrainResults, EnqueueNativeCommand, Log);
+                nativeServer.Start();
+                Log("Plugin loaded (" + BridgeSource + "). Native local bridge: 127.0.0.1:" + nativeServer.Port);
             }
-
-            networkThread = new Thread(NetworkLoop) { IsBackground = true, Name = "LSPDFR Mobile Command HTTP" };
-            networkThread.Start();
+            catch (Exception ex) { Log("Native local bridge could not start: " + ex.Message); }
+#if LSPDFR_PLUGIN
+            developmentReloadThread = new Thread(DevelopmentReloadLoop) { IsBackground = true, Name = "LSPDFR Tablet Development Reload" };
+            developmentReloadThread.Start();
+#endif
             GameFiber.StartNew(GameLoop, "LSPDFR Mobile Command Game Fiber");
         }
 
@@ -125,15 +126,24 @@ namespace LSPDFRMobileCommandBridge
         }
 #endif
 
+#if LSPDFR_PLUGIN
+        private static void DevelopmentReloadLoop()
+        {
+            while (!stopping)
+            {
+                try { DevelopmentReload.CheckForUpdate(gamePath); }
+                catch (Exception ex) { Log("Development module check failed: " + ex.Message); }
+                Thread.Sleep(250);
+            }
+        }
+#endif
+
         private static void StopWorkers()
         {
             stopping = true;
-            HttpWebRequest request = activeNetworkRequest;
-            if (request != null)
-            {
-                try { request.Abort(); }
-                catch { }
-            }
+            NativeGameServer server = nativeServer;
+            nativeServer = null;
+            if (server != null) server.Dispose();
         }
 
         private static void LoadConfiguration()
@@ -141,76 +151,65 @@ namespace LSPDFRMobileCommandBridge
             try
             {
                 string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolder, "config.json");
-                if (!File.Exists(file)) return;
-                Dictionary<string, object> values = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
-                object value;
-                if (values.TryGetValue("localBridgeSecret", out value)) bridgeSecret = Convert.ToString(value, CultureInfo.InvariantCulture);
-                if (values.TryGetValue("gamePath", out value)) gamePath = Convert.ToString(value, CultureInfo.InvariantCulture);
+                if (File.Exists(file))
+                {
+                    Dictionary<string, object> values = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+                    object value;
+                    if (values.TryGetValue("gamePath", out value)) gamePath = Convert.ToString(value, CultureInfo.InvariantCulture);
+                    if (values.TryGetValue("bridgePort", out value))
+                    {
+                        int configuredPort = Convert.ToInt32(value, CultureInfo.InvariantCulture);
+                        if (configuredPort >= 1024 && configuredPort <= 65534) bridgePort = configuredPort;
+                    }
+                }
             }
             catch (Exception ex) { Log("Could not read local bridge configuration: " + ex.Message); }
-        }
-
-        private static void NetworkLoop()
-        {
-            while (!stopping)
+            if (String.IsNullOrWhiteSpace(gamePath))
             {
-                try
-                {
-#if LSPDFR_PLUGIN
-                    DevelopmentReload.CheckForUpdate(gamePath);
-#endif
-                    if (dutyReady)
-                    {
-                        string response = Http("GET", "/poll", null, 600);
-                        Dictionary<string, object> root = Deserialize(response);
-                        object command;
-                        if (root != null && root.TryGetValue("command", out command) && command is Dictionary<string, object>)
-                            Commands.Enqueue((Dictionary<string, object>)command);
-
-                    }
-                    string state = Interlocked.Exchange(ref latestState, null);
-                    if (!String.IsNullOrEmpty(state)) Http("POST", "/state", state, 800);
-                    string result;
-                    while (Results.TryDequeue(out result)) Http("POST", "/result", result, 800);
-                }
-                catch (Exception ex)
-                {
-                    if ((DateTime.UtcNow - lastNetworkWarning).TotalSeconds > 8)
-                    {
-                        lastNetworkWarning = DateTime.UtcNow;
-                        Log("Local service unavailable: " + ex.Message);
-                    }
-                }
-                Thread.Sleep(140);
+                try { gamePath = Path.GetDirectoryName(Process.GetCurrentProcess().MainModule.FileName); }
+                catch { }
+                if (String.IsNullOrWhiteSpace(gamePath)) gamePath = AppDomain.CurrentDomain.BaseDirectory;
             }
         }
 
-        private static string Http(string method, string route, string body, int timeout)
+        private static string ReadLatestState()
         {
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(BridgeBase + route);
-            activeNetworkRequest = request;
+            return Interlocked.Exchange(ref latestState, null);
+        }
+
+        private static bool EnqueueNativeCommand(string json)
+        {
             try
             {
-                request.Method = method;
-                request.Timeout = timeout;
-                request.ReadWriteTimeout = timeout;
-                request.Proxy = null;
-                request.Headers[HttpRequestHeader.Authorization] = "Bearer " + bridgeSecret;
-                request.Headers["X-LSPDFR-Bridge-Source"] = BridgeSource;
-                if (body != null)
-                {
-                    byte[] bytes = Encoding.UTF8.GetBytes(body);
-                    request.ContentType = "application/json; charset=utf-8";
-                    request.ContentLength = bytes.Length;
-                    using (Stream stream = request.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
-                }
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-                using (StreamReader reader = new StreamReader(response.GetResponseStream())) return reader.ReadToEnd();
+                Dictionary<string, object> command = Deserialize(json);
+                string id = GetString(command, "id");
+                string action = GetString(command, "action");
+                if (String.IsNullOrWhiteSpace(id) || String.IsNullOrWhiteSpace(action) || !IsNativeAction(action)) return false;
+                Commands.Enqueue(command);
+                return true;
             }
-            finally
+            catch { return false; }
+        }
+
+        private static bool IsNativeAction(string action)
+        {
+            return new HashSet<string>(StringComparer.Ordinal)
             {
-                if (System.Object.ReferenceEquals(activeNetworkRequest, request)) activeNetworkRequest = null;
-            }
+                "dispatch.code2", "dispatch.code3", "dispatch.k9", "dispatch.swat", "dispatch.air",
+                "dispatch.panic", "dispatch.openStopThePed", "dispatch.openCompuLite", "dispatch.state",
+                "dispatch.ambulance", "dispatch.fire", "dispatch.spikes", "dispatch.roadblock",
+                "vehicle.repair", "vehicle.spawn", "map.waypoint", "callout.start", "duty.start",
+                "control.inspect", "control.plate", "control.cuff", "control.exit", "control.release",
+                "control.alcohol", "control.drugs"
+            }.Contains(action);
+        }
+
+        private static List<string> DrainResults()
+        {
+            List<string> results = new List<string>();
+            string result;
+            while (results.Count < 20 && Results.TryDequeue(out result)) results.Add(result);
+            return results;
         }
 
         private static Dictionary<string, object> Deserialize(string json)
@@ -231,7 +230,7 @@ namespace LSPDFRMobileCommandBridge
 #endif
                     if (DateTime.UtcNow >= nextState)
                     {
-                        latestState = CaptureSnapshot(serializer);
+                        Interlocked.Exchange(ref latestState, CaptureSnapshot(serializer));
                         nextState = DateTime.UtcNow.AddMilliseconds(450);
                     }
                     Dictionary<string, object> command;

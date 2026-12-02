@@ -57,7 +57,7 @@ $lspdfrEntryPoint = Join-Path $PSScriptRoot 'LspdfrEntryPoint.cs'
 $calloutCatalog = Join-Path $PSScriptRoot 'CalloutCatalog.cs'
 $trafficControl = Join-Path $PSScriptRoot 'TrafficControl.cs'
 if (-not $DevLogicOnly) {
-  $hostInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs')
+  $hostInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs') + (Join-Path $PSScriptRoot 'NativeGameServer.cs')
   & $csc /nologo /target:library /optimize+ /debug- /out:$output $referenceArgs $hostInputs
   if ($LASTEXITCODE -ne 0) { throw "Bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $output"

@@ -115,7 +115,11 @@ The bridge validates the module on the game fiber and keeps the previous revisio
 
 ## Network and data
 
-The web terminal listens on TCP 8787 for devices on the trusted local network. Browser commands and WebSocket are restricted to the same origin. The bridge uses a separate secret and listens on `127.0.0.1:8788`. These measures do not make the web interface safe for public Internet access. Do not forward ports, use public Wi-Fi or expose the bridge secret. Maps, asset approvals and logs stay on the host; browser-local records remain in the browser. Review logs before sharing.
+The Node server still hosts the web interface and public API on TCP 8787. The RPH and LSPDFR plugins now expose their C# game bridges only on `127.0.0.1:8788` and `127.0.0.1:8789`; the game bridge is not reachable from the LAN. The server forwards commands to the connected plugin and removes any legacy bridge secret from configuration. Tablet requests remain restricted to the private LAN and same origin; no pairing code is used.
+
+This step replaces the game-bridge transport only. Node is still required to host the website, HTTP API, WebSocket, catalog scan and image processing. Those pieces must be ported and checked for parity in C# before Node can be removed from the install.
+
+Do not forward ports or expose the web interface to the public Internet. Maps, asset approvals and logs stay on the host; browser-local records remain in the browser. Review logs before sharing.
 
 ## Credits and assets
 

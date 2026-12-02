@@ -36,11 +36,11 @@ fs.mkdirSync(path.join(DATA_DIR, 'logs'), { recursive: true });
 function loadConfig() {
   let config = {};
   try { config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch (_) {}
-  if (!config.localBridgeSecret) config.localBridgeSecret = crypto.randomBytes(32).toString('hex');
+  delete config.localBridgeSecret;
   if (process.env.GTA_ROOT) config.gamePath = process.env.GTA_ROOT;
   if (!config.gamePath) config.gamePath = 'D:\\Jeux\\Epic Games\\GTAV';
   if (!Number.isInteger(config.uiPort)) config.uiPort = 8787;
-  if (!Number.isInteger(config.bridgePort)) config.bridgePort = 8788;
+  if (!Number.isInteger(config.bridgePort) || config.bridgePort < 1024 || config.bridgePort > 65534) config.bridgePort = 8788;
   if (!config.map) config.map = {};
   config.map.tilesRoot = path.join(DATA_DIR, 'map-tiles');
   config.map.metadataFile = path.join(DATA_DIR, 'map', 'map.json');
@@ -82,12 +82,6 @@ function isPrivateLan(address) {
     return octet >= 16 && octet <= 31;
   }
   return ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80:');
-}
-
-function safeEqual(a, b) {
-  const left = Buffer.from(String(a || ''));
-  const right = Buffer.from(String(b || ''));
-  return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
 function sendJson(res, status, value) {
@@ -480,82 +474,125 @@ async function externalRequest(req, res) {
   serveFile(res, file, 'no-store');
 }
 
-async function bridgeRequest(req, res) {
-  if (!isLoopback(req.socket.remoteAddress)) return sendJson(res, 403, { error: 'loopback only' });
-  if (!safeEqual(req.headers.authorization && req.headers.authorization.replace(/^Bearer /, ''), config.localBridgeSecret)) {
-    return sendJson(res, 401, { error: 'bridge authentication failed' });
+function ingestBridgeState(source, snapshot) {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
+  const { registeredCallouts, ...gameSnapshot } = snapshot;
+  const receivedAt = Date.now();
+  const callouts = source === 'lspdfr' && Array.isArray(registeredCallouts)
+    ? registeredCallouts.filter(row => typeof row?.name === 'string' && typeof row.pack === 'string') : null;
+  const calloutKey = callouts && JSON.stringify(callouts);
+  const previous = bridgeStates.get(source);
+  const calloutCatalogRevision = callouts
+    ? (previous?.calloutKey === calloutKey ? previous.game.calloutCatalogRevision : crypto.randomUUID())
+    : null;
+  const game = Object.assign({ pluginLoaded: true, onDuty: false, pursuit: { active: false }, entities: [] },
+    gameSnapshot, { receivedAt: new Date(receivedAt).toISOString(), calloutCatalogRevision });
+  const bridge = { source, receivedAt, game, callouts, calloutKey };
+  bridgeStates.set(source, bridge);
+  if (activeBridge() === bridge) {
+    lastPublishedSource = source;
+    broadcast('state', currentStatus(bridge));
   }
-  const url = new URL(req.url, 'http://127.0.0.1');
-  const source = req.headers['x-lspdfr-bridge-source'] || 'rage';
-  if (source !== 'rage' && source !== 'lspdfr') return sendJson(res, 400, { error: 'unknown bridge source' });
-  if (req.method === 'GET' && url.pathname === '/poll') {
-    for (let i = commandQueue.length - 1; i >= 0; i--) {
-      if ((requiresLspdfr(commandQueue[i].action) || ['duty.start', 'map.waypoint'].includes(commandQueue[i].action)) &&
-          Date.now() - Date.parse(commandQueue[i].requestedAt) >= 3000) {
-        commandQueue.splice(i, 1);
-      }
+  return bridge;
+}
+
+function recordCommandResult(result) {
+  if (!result || typeof result !== 'object') return;
+  lastCommandResults.unshift(result);
+  if (lastCommandResults.length > 20) lastCommandResults.pop();
+  broadcast('command-result', result);
+  if (result.ok) log('Command completed: ' + String(result.action || 'unknown'));
+  else log('Command failed: ' + String(result.action || 'unknown') + ' ' + String(result.error || ''));
+}
+
+function nativeBridgeRequest(port, route, method = 'GET', payload) {
+  return new Promise((resolve, reject) => {
+    const body = payload === undefined ? null : Buffer.from(JSON.stringify(payload));
+    const request = http.request({
+      hostname: '127.0.0.1', port, path: route, method,
+      timeout: 900,
+      headers: body ? { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length } : {}
+    }, response => {
+      const chunks = [];
+      let size = 0;
+      response.on('data', chunk => {
+        size += chunk.length;
+        if (size > 2 * 1024 * 1024) request.destroy(new Error('native bridge response too large'));
+        else chunks.push(chunk);
+      });
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          const error = new Error('native bridge HTTP ' + response.statusCode);
+          error.statusCode = response.statusCode;
+          reject(error);
+          return;
+        }
+        try { resolve(text ? JSON.parse(text) : {}); }
+        catch { reject(new Error('native bridge returned invalid JSON')); }
+      });
+    });
+    request.on('timeout', () => request.destroy(new Error('native bridge timeout')));
+    request.on('error', reject);
+    if (body) request.write(body);
+    request.end();
+  });
+}
+
+const nativeBridgeSources = [
+  { source: 'rage', port: config.bridgePort },
+  { source: 'lspdfr', port: config.bridgePort + 1 }
+];
+const nativeBridgeWarnings = new Map();
+let nativeBridgeSyncRunning = false;
+
+function pruneExpiredCommands() {
+  for (let i = commandQueue.length - 1; i >= 0; i--) {
+    if ((requiresLspdfr(commandQueue[i].action) || ['duty.start', 'map.waypoint'].includes(commandQueue[i].action)) &&
+        Date.now() - Date.parse(commandQueue[i].requestedAt) >= 3000) commandQueue.splice(i, 1);
+  }
+}
+
+async function deliverQueuedCommand(source, port) {
+  pruneExpiredCommands();
+  const bridge = activeBridge();
+  const index = bridge?.source === source
+    ? commandQueue.findIndex(command => command.action === 'duty.start'
+      ? command.gameSession === bridge.game.gameSession && forceDutyAvailable(bridge)
+      : !requiresLspdfr(command.action) || source === 'lspdfr') : -1;
+  if (index < 0) return;
+  await nativeBridgeRequest(port, '/command', 'POST', commandQueue[index]);
+  commandQueue.splice(index, 1);
+}
+
+async function syncNativeBridge(entry) {
+  try {
+    const snapshot = await nativeBridgeRequest(entry.port, '/snapshot');
+    if (snapshot.source !== entry.source || !snapshot.state) throw new Error('native bridge source mismatch');
+    const bridge = ingestBridgeState(entry.source, snapshot.state);
+    for (const result of Array.isArray(snapshot.results) ? snapshot.results : []) recordCommandResult(result);
+    if (bridge) await deliverQueuedCommand(entry.source, entry.port);
+    nativeBridgeWarnings.delete(entry.source);
+  } catch (error) {
+    const previous = nativeBridgeWarnings.get(entry.source) || 0;
+    if (Date.now() - previous > 8000) {
+      nativeBridgeWarnings.set(entry.source, Date.now());
+      if (error.statusCode !== 503) log('Native ' + entry.source + ' bridge unavailable: ' + error.message);
     }
-    const bridge = activeBridge();
-    const index = bridge?.source === source
-      ? commandQueue.findIndex(command => command.action === 'duty.start'
-        ? command.gameSession === bridge.game.gameSession && forceDutyAvailable(bridge)
-        : !requiresLspdfr(command.action) || source === 'lspdfr') : -1;
-    const command = index >= 0 ? commandQueue.splice(index, 1)[0] : null;
-    return sendJson(res, 200, { command });
   }
-  if (req.method === 'POST' && url.pathname === '/state') {
-    try {
-      const body = JSON.parse((await readBody(req, 512 * 1024)).toString('utf8'));
-      const { registeredCallouts, ...snapshot } = body;
-      const receivedAt = Date.now();
-      const callouts = source === 'lspdfr' && Array.isArray(registeredCallouts)
-        ? registeredCallouts.filter(row => typeof row?.name === 'string' && typeof row.pack === 'string') : null;
-      const calloutKey = callouts && JSON.stringify(callouts);
-      const previous = bridgeStates.get(source);
-      const calloutCatalogRevision = callouts
-        ? (previous?.calloutKey === calloutKey ? previous.game.calloutCatalogRevision : crypto.randomUUID())
-        : null;
-      const game = Object.assign({ pluginLoaded: true, onDuty: false, pursuit: { active: false }, entities: [] },
-        snapshot, { receivedAt: new Date(receivedAt).toISOString(), calloutCatalogRevision });
-      const bridge = { source, receivedAt, game, callouts, calloutKey };
-      bridgeStates.set(source, bridge);
-      if (activeBridge() === bridge) {
-        lastPublishedSource = source;
-        broadcast('state', currentStatus(bridge));
-      }
-      return sendJson(res, 200, { accepted: true });
-    } catch (error) {
-      return sendJson(res, 400, { error: 'invalid state: ' + error.message });
-    }
-  }
-  if (req.method === 'POST' && url.pathname === '/result') {
-    try {
-      const result = JSON.parse((await readBody(req, 16 * 1024)).toString('utf8'));
-      lastCommandResults.unshift(result);
-      if (lastCommandResults.length > 20) lastCommandResults.pop();
-      broadcast('command-result', result);
-      if (result.ok) log('Command completed: ' + String(result.action || 'unknown'));
-      else log('Command failed: ' + String(result.action || 'unknown') + ' ' + String(result.error || ''));
-      return sendJson(res, 200, { accepted: true });
-    } catch (_) {
-      return sendJson(res, 400, { error: 'invalid result' });
-    }
-  }
-  return sendJson(res, 404, { error: 'unknown bridge route' });
+}
+
+async function syncNativeBridges() {
+  if (nativeBridgeSyncRunning) return;
+  nativeBridgeSyncRunning = true;
+  try { await Promise.all(nativeBridgeSources.map(syncNativeBridge)); }
+  finally { nativeBridgeSyncRunning = false; }
 }
 
 const externalServer = http.createServer((req, res) => {
   Promise.resolve(externalRequest(req, res)).catch(error => {
     log('HTTP error: ' + error.message);
     if (!res.headersSent) sendJson(res, 500, { error: 'internal error' });
-    else res.destroy();
-  });
-});
-
-const bridgeServer = http.createServer((req, res) => {
-  Promise.resolve(bridgeRequest(req, res)).catch(error => {
-    log('Bridge error: ' + error.message);
-    if (!res.headersSent) sendJson(res, 500, { error: 'internal bridge error' });
     else res.destroy();
   });
 });
@@ -577,10 +614,6 @@ wss.on('connection', client => {
   client.send(JSON.stringify({ type: 'snapshot', data: currentStatus(), at: Date.now() }));
 });
 
-bridgeServer.listen(config.bridgePort, '127.0.0.1', () => {
-  log('Game bridge listening on 127.0.0.1:' + config.bridgePort);
-});
-
 externalServer.listen(config.uiPort, '0.0.0.0', () => {
   const addresses = [];
 for (const [interfaceName, entries] of Object.entries(os.networkInterfaces())) {
@@ -594,9 +627,10 @@ for (const [interfaceName, entries] of Object.entries(os.networkInterfaces())) {
   log('Web terminal listening on http://127.0.0.1:' + config.uiPort);
   for (const address of addresses) log('Tablet URL: http://' + address + ':' + config.uiPort);
   log('Game path: ' + (config.gamePath || 'not configured; set GTA_ROOT or edit config.json'));
-  log('Bridge key file: ' + CONFIG_FILE);
+  log('Native game bridge ports: 127.0.0.1:' + config.bridgePort + ' (RPH), ' + (config.bridgePort + 1) + ' (LSPDFR)');
 });
 
+const nativeBridgeSync = setInterval(syncNativeBridges, 250);
 const heartbeat = setInterval(() => {
   const bridge = activeBridge();
   const source = bridge?.source ?? null;
@@ -608,8 +642,8 @@ const heartbeat = setInterval(() => {
 
 function shutdown() {
   clearInterval(heartbeat);
+  clearInterval(nativeBridgeSync);
   externalServer.close();
-  bridgeServer.close();
   wss.close();
   log('Terminal stopped.');
 }

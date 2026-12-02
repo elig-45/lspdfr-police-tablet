@@ -99,7 +99,11 @@ Publie la logique remplaçable dans `%LOCALAPPDATA%\LSPDFRMobileCommand\dev`. La
 
 ## Réseau et données
 
-Le port 8787 est accessible aux appareils du réseau privé. Commandes et WebSocket limités à la même origine ; pont avec secret distinct sur `127.0.0.1:8788`. N'exposez aucun port sur Internet et n'utilisez que des réseaux de confiance. Cartes, visuels et journaux restent sur le PC hôte ; les relevés locaux restent dans le navigateur. Masquez les informations privées avant de partager un journal.
+Le serveur Node héberge encore l'interface et les routes publiques sur le port 8787. Les plugins RPH et LSPDFR exposent désormais leur pont C# uniquement sur `127.0.0.1:8788` et `127.0.0.1:8789`; aucun port du pont n'est accessible au réseau local. Le serveur transfère les commandes au plugin connecté et retire les anciens secrets de pont de la configuration. Les requêtes depuis la tablette restent limitées au réseau privé et à la même origine ; aucun code d'appairage n'est utilisé.
+
+Cette étape remplace le transport du pont de jeu. Elle ne retire pas encore Node de l'installation : le serveur web public, l'API, le WebSocket, le scan de catalogue et le traitement des images restent à porter et à valider en C# avant la suppression du runtime Node.
+
+N'expose aucun port sur Internet et n'utilise que des réseaux de confiance. Cartes, visuels et journaux restent sur le PC hôte ; les relevés locaux restent dans le navigateur. Masque les informations privées avant de partager un journal.
 
 ## Crédits et ressources
 
