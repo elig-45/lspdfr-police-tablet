@@ -283,6 +283,7 @@ namespace LSPDFRMobileCommandBridge
 #endif
             var embedded = CaptureGameState();
             embedded["gameSession"] = GameSession;
+            embedded["waypoint"] = WaypointTracking.Capture();
             return serializer.Serialize(embedded);
         }
 
@@ -295,6 +296,7 @@ namespace LSPDFRMobileCommandBridge
             state["developmentRevision"] = logic.Revision;
             state["gameSession"] = GameSession;
             state["manualVehicleSpawn"] = true;
+            state["waypoint"] = WaypointTracking.Capture();
             return serializer.Serialize(state);
         }
 #endif

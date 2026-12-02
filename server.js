@@ -9,6 +9,7 @@ const sharp = require('sharp');
 const { WebSocketServer, WebSocket } = require('ws');
 const catalogScanner = require('./src/catalog');
 const { buildFleet, saveDecision } = require('./src/fleet');
+const { readStations } = require('./src/map-stations');
 const { assertOpenIVNotEditing, isOpenIVSafetyError } = require('./src/openiv-safety');
 
 const APP_NAME = 'LSPDFRMobileCommand';
@@ -294,6 +295,7 @@ async function externalRequest(req, res) {
   if (pathname.startsWith('/api/')) {
     if (req.method === 'POST' && !originMatchesHost(req)) return sendJson(res, 403, { error: 'origin rejected' });
     if (req.method === 'GET' && pathname === '/api/status') return sendJson(res, 200, currentStatus());
+    if (req.method === 'GET' && pathname === '/api/map/stations') return sendJson(res, 200, readStations(config.gamePath || ''));
 
     if (req.method === 'GET' && pathname === '/api/callouts') {
       const bridge = activeBridge();
@@ -435,6 +437,9 @@ async function externalRequest(req, res) {
         if (![p.x, p.y].every(value => Number.isFinite(value)) || Math.abs(p.x) > 10000 || Math.abs(p.y) > 10000) {
           return sendJson(res, 400, { error: 'invalid map coordinate' });
         }
+        for (let i = commandQueue.length - 1; i >= 0; i--) {
+          if (commandQueue[i].action === 'map.waypoint') commandQueue.splice(i, 1);
+        }
       }
       const command = {
         id: crypto.randomUUID(),
@@ -476,7 +481,7 @@ async function bridgeRequest(req, res) {
   if (source !== 'rage' && source !== 'lspdfr') return sendJson(res, 400, { error: 'unknown bridge source' });
   if (req.method === 'GET' && url.pathname === '/poll') {
     for (let i = commandQueue.length - 1; i >= 0; i--) {
-      if ((requiresLspdfr(commandQueue[i].action) || commandQueue[i].action === 'duty.start') &&
+      if ((requiresLspdfr(commandQueue[i].action) || ['duty.start', 'map.waypoint'].includes(commandQueue[i].action)) &&
           Date.now() - Date.parse(commandQueue[i].requestedAt) >= 3000) {
         commandQueue.splice(i, 1);
       }

@@ -571,8 +571,20 @@ async function startTablet() {
   garageOptions.parentElement.append(garageOptions);
   at('panel-callouts').querySelector('h1').textContent = 'Registre des appels';
 
-  const mapStage = at('panel-map').querySelector('.map-stage');
+  const mapPanel = at('panel-map');
+  mapPanel.setAttribute('aria-label', 'Carte');
+  const mapStage = mapPanel.querySelector('.map-stage');
   const mapLayout = mapStage.parentElement;
+  mapStage.append(mapPanel.querySelector('.map-actions'));
+  const follow = at('follow-toggle');
+  follow.textContent = '◎';
+  follow.setAttribute('aria-label', 'Suivre le joueur');
+  follow.setAttribute('aria-pressed', 'true');
+  follow.title = 'Suivre le joueur';
+  const recenter = at('recenter-map');
+  recenter.textContent = '⊙';
+  recenter.setAttribute('aria-label', 'Recentrer sur le joueur');
+  recenter.title = 'Recentrer sur le joueur';
   let latestStatus;
   let lastTargetSnapshot = '';
   function placeMap() {
@@ -586,6 +598,7 @@ async function startTablet() {
     if (!tab) return;
     if (tab.dataset.tab !== visibleTab) {
       visibleTab = tab.dataset.tab;
+      app.classList.toggle('is-map-view', visibleTab === 'map');
       main.scrollTop = 0;
     }
     placeMap();
@@ -629,6 +642,9 @@ async function startTablet() {
   });
   const script = document.createElement('script');
   script.src = '/app.js';
+  script.addEventListener('load', () => {
+    if (new URLSearchParams(location.search).has('carte')) navigate('map');
+  });
   script.addEventListener('error', () => { document.body.textContent = 'Impossible de charger le terminal.'; });
   document.body.append(script);
 }

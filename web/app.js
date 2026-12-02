@@ -1,6 +1,7 @@
 'use strict';
 
 (function () {
+  const tablet = document.body.classList.contains('tablet-shell');
   const CATEGORY_LABELS = {
     patrol: 'Patrouille', tactical: 'Tactique', air: 'Aérien', motorcycle: 'Moto', suv: 'SUV', highspeed: 'Interception',
     transport: 'Transport', offroad: 'Tout-terrain', unmarked: 'Banalisé', emergency: 'Secours',
@@ -32,6 +33,13 @@
     mapMetadata: null,
     mapResizeObserver: null,
     mapFirstShown: false,
+    mapCenteredOnPlayer: false,
+    stations: [],
+    stationLayer: null,
+    waypointMarker: null,
+    pendingWaypoint: null,
+    route: null,
+    routeKey: null,
     markers: new Map(),
     callouts: { revision: null, rows: [], selected: null, loading: false, error: '', sending: false },
     filters: { player: true, vehicle: true, cops: true, backups: true, suspects: true, targets: true },
@@ -76,6 +84,10 @@
       try { packet = JSON.parse(event.data); } catch (_) { return; }
       if (packet.type === 'snapshot' || packet.type === 'state') updateStatus(packet.data);
       if (packet.type === 'command-result') {
+        if (packet.data.action === 'map.waypoint' && !packet.data.ok && state.pendingWaypoint?.id === packet.data.id) {
+          state.pendingWaypoint = null;
+          renderNavigation();
+        }
         if (document.body.classList.contains('tablet-shell')) {
           document.dispatchEvent(new CustomEvent('terminal:result', { detail: packet.data }));
         }
@@ -84,7 +96,9 @@
           localStorage.setItem('sa-mobile-command-recent', JSON.stringify(state.recentIds));
           if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
         }
-        showToast(packet.data.ok ? (packet.data.message || 'Commande exécutée.') : (packet.data.error || 'La commande a échoué.'), !packet.data.ok);
+        if (!tablet || packet.data.action !== 'map.waypoint' || !packet.data.ok) {
+          showToast(packet.data.ok ? (packet.data.message || 'Commande exécutée.') : (packet.data.error || 'La commande a échoué.'), !packet.data.ok);
+        }
       }
       if (packet.type === 'catalog') loadCatalog().catch(() => {});
     });
@@ -289,7 +303,7 @@
         method: 'POST',
         body: JSON.stringify({ action, payload: payload || {} })
       });
-      showToast('Commande envoyée au jeu.');
+      if (!tablet || action !== 'map.waypoint') showToast('Commande envoyée au jeu.');
       return result;
     } catch (error) {
       showToast(error.message, true);
@@ -717,8 +731,15 @@
     } else {
       el('map-status').textContent = 'Source locale manquante';
       if (state.map) {
+        state.mapResizeObserver?.disconnect();
         state.map.remove();
         state.map = null;
+        state.mapLayer = null;
+        state.stationLayer = null;
+        state.waypointMarker = null;
+        state.route = null;
+        state.routeKey = null;
+        state.mapCenteredOnPlayer = false;
         state.markers.clear();
       }
     }
@@ -732,6 +753,7 @@
     const maxZoom = Number.isInteger(metadata.maxZoom) ? metadata.maxZoom : 5;
     const basePixels = Number(metadata.width || 256) / Math.pow(2, maxZoom);
     const minZoom = Number.isInteger(metadata.minZoom) ? metadata.minZoom : 0;
+    const mapMinZoom = tablet ? Math.min(maxZoom, Math.max(minZoom, 1.25)) : minZoom;
     const mapSignature = JSON.stringify({
       source: metadata.source,
       minZoom,
@@ -749,11 +771,15 @@
     const leafletBounds = [[-mapRatio * basePixels, 0], [0, basePixels]];
     if (!state.map) {
       state.map = L.map(mapEl, {
-        crs: L.CRS.Simple, minZoom, maxZoom,
+        crs: L.CRS.Simple, minZoom: mapMinZoom, maxZoom,
         zoomSnap: 0.25, zoomControl: false, attributionControl: true, tap: true, preferCanvas: true
       });
-      state.map.setView([-mapRatio * basePixels / 2, basePixels / 2], Math.min(1.25, maxZoom));
+      const initialPlayer = tablet && state.status?.gameConnected ? gameToLatLng(state.status.game?.player) : null;
+      const initialPoint = tablet && (initialPlayer || gameToLatLng({ x: 450, y: -993 }));
+      state.map.setView(initialPoint || [-mapRatio * basePixels / 2, basePixels / 2],
+        Math.min(initialPlayer ? 3.25 : tablet ? 2.5 : 1.25, maxZoom));
       state.map.on('click', event => setWaypointFromMap(event.latlng));
+      if (tablet) state.map.on('dragstart', () => setFollowPlayer(false));
       state.map.on('mousemove', event => {
         const bounds = state.mapMetadata && state.mapMetadata.bounds;
         if (!bounds) return;
@@ -775,24 +801,33 @@
         state.mapResizeObserver.observe(mapEl);
       }
     } else if (dataChanged) {
-      state.map.setMinZoom(minZoom);
+      state.map.setMinZoom(mapMinZoom);
       state.map.setMaxZoom(maxZoom);
       state.map._terminalInitialFit = false;
+      state.mapCenteredOnPlayer = false;
+      if (state.stationLayer) {
+        state.stationLayer.remove();
+        state.stationLayer = null;
+      }
+      state.routeKey = null;
     }
     state.map._terminalMapSignature = mapSignature;
     const styles = metadata.styles || ['game'];
     const style = styles.includes('game') ? 'game' : styles[0];
+    const roadmap = tablet && style === 'roadmap' && metadata.tileScheme === 'gtadb';
+    mapEl.classList.toggle('is-roadmap', roadmap);
     const tileUrl = '/tiles/' + encodeURIComponent(style) + '/{z}/{x}/{y}.' + tileExtension;
     if (!state.mapLayer || state.mapLayer._style !== style || state.mapLayer._mapSignature !== mapSignature) {
       if (state.mapLayer) state.map.removeLayer(state.mapLayer);
       state.mapLayer = L.tileLayer(tileUrl, {
         minZoom, maxZoom,
+        errorTileUrl: roadmap ? 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22%3E%3Cpath fill=%22%231862ad%22 d=%22M0 0h1v1H0z%22/%3E%3C/svg%3E' : '',
         noWrap: true, bounds: leafletBounds, attribution: escapeHtml(metadata.attribution || 'Local map source')
       });
       state.mapLayer._style = style;
       state.mapLayer._mapSignature = mapSignature;
       state.mapLayer.addTo(state.map);
-      state.mapLayer.on('tileerror', () => showToast('Une tuile locale est introuvable.', true));
+      if (!roadmap) state.mapLayer.on('tileerror', () => showToast('Une tuile locale est introuvable.', true));
     }
     const mapSize = mapEl.clientWidth + 'x' + mapEl.clientHeight;
     if (mapEl.clientWidth > 0 && mapEl.clientHeight > 0 && state.map._terminalSize !== mapSize) {
@@ -800,6 +835,7 @@
       state.map._terminalSize = mapSize;
     }
     renderMarkers();
+    if (tablet && !state.stationLayer) renderStations();
     if (dataChanged && mapEl.clientWidth > 0) refreshVisibleMap(true);
   }
 
@@ -819,6 +855,15 @@
     const bounds = state.mapMetadata && state.mapMetadata.bounds;
     if (!state.map || !bounds) return;
     state.map.invalidateSize({ pan: false, debounceMoveend: true });
+    if (tablet) {
+      const player = state.status?.gameConnected ? gameToLatLng(state.status.game?.player) : null;
+      const downtown = state.stations.find(station => station.id === 'downtowninterior');
+      const point = player || gameToLatLng(downtown || { x: 450, y: -993 });
+      if (point) state.map.setView(point, Math.min(state.map.getMaxZoom(), player ? 3.25 : 2.5), { animate: false });
+      state.mapCenteredOnPlayer = Boolean(player);
+      state.map._terminalInitialFit = true;
+      return;
+    }
     const width = Number(state.mapMetadata.width || 256);
     const maxZoom = Number(state.mapMetadata.maxZoom || 0);
     const basePixels = width / Math.pow(2, maxZoom);
@@ -879,9 +924,11 @@
 
   function renderMarkers() {
     if (!state.map) return;
+    if (tablet) renderNavigation();
     if (!state.status || !state.status.gameConnected || !state.mapMetadata || !state.mapMetadata.available) {
       for (const marker of state.markers.values()) state.map.removeLayer(marker);
       state.markers.clear();
+      state.mapCenteredOnPlayer = false;
       return;
     }
     const game = state.status.game || {};
@@ -897,8 +944,8 @@
     }
 
     addMarker('player', 'player', player, 'Joueur · ' + (player && player.agency || 'LSPDFR'), player && player.heading);
-    if (game.vehicle && game.vehicle.active) addMarker('vehicle', 'vehicle', game.vehicle, 'Véhicule joueur');
-    const entities = Array.isArray(game.entities) ? game.entities : [];
+    if (!tablet && game.vehicle?.active) addMarker('vehicle', 'vehicle', game.vehicle, 'Véhicule joueur');
+    const entities = !tablet && Array.isArray(game.entities) ? game.entities : [];
     for (const entity of entities) {
       if (entity.kind === 'cop' || entity.kind === 'backup' || entity.kind === 'suspect' || entity.kind === 'targetVehicle') {
         addMarker(entity.kind + ':' + entity.id, entity.kind, entity, entity.label || 'Entité LSPDFR', entity.heading);
@@ -917,25 +964,123 @@
         }
         if (marker.getTooltip().getContent() !== data.label) marker.setTooltipContent(data.label);
       } else {
-        const marker = L.marker(data.latlng, { icon: markerIcon(data.kind, data.heading), keyboard: false }).addTo(state.map);
+        const marker = L.marker(data.latlng, {
+          icon: markerIcon(data.kind, data.heading), keyboard: false, zIndexOffset: data.kind === 'player' ? 350 : 0
+        }).addTo(state.map);
         marker.bindTooltip(data.label, { direction: 'top', offset: [0, -7] });
         state.markers.set(id, marker);
       }
     }
     if (state.followPlayer && player) {
       const point = gameToLatLng(player);
-      if (point) state.map.setView(point, Math.max(state.map.getZoom(), Math.min(2, state.mapMetadata.maxZoom || 5)), { animate: false });
+      if (point) {
+        const zoom = tablet ? (state.mapCenteredOnPlayer ? state.map.getZoom() : 3.25)
+          : Math.max(state.map.getZoom(), Math.min(2, state.mapMetadata.maxZoom || 5));
+        state.map.setView(point, Math.min(zoom, state.map.getMaxZoom()), { animate: false });
+        state.mapCenteredOnPlayer = true;
+      }
     }
+  }
+
+  function renderStations() {
+    if (!state.map) return;
+    if (state.stationLayer) state.stationLayer.remove();
+    state.stationLayer = L.layerGroup().addTo(state.map);
+    for (const station of state.stations) {
+      const point = gameToLatLng(station);
+      if (!point) continue;
+      const glyph = station.kind === 'fire' ? 'fire-truck' : 'shield-star-outline';
+      const icon = L.divIcon({
+        className: 'terminal-marker',
+        html: '<div class="map-station-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/tablet/icons.svg#' + glyph + '"/></svg></div>',
+        iconSize: [30, 30], iconAnchor: [15, 15]
+      });
+      const marker = L.marker(point, { icon, title: station.name }).addTo(state.stationLayer);
+      const popup = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = station.name;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'outline-button';
+      button.textContent = 'Définir le waypoint';
+      button.addEventListener('click', () => {
+        marker.closePopup();
+        setWaypointFromMap(L.latLng(point));
+      });
+      popup.className = 'map-station-popup';
+      popup.append(name, button);
+      marker.bindPopup(popup);
+    }
+  }
+
+  function renderNavigation() {
+    const connected = state.status?.gameConnected;
+    const actual = connected ? state.status.game?.waypoint : null;
+    if (!connected || (actual && state.pendingWaypoint &&
+        Math.hypot(actual.x - state.pendingWaypoint.point.x, actual.y - state.pendingWaypoint.point.y) < 3)) {
+      state.pendingWaypoint = null;
+    }
+    const pending = state.pendingWaypoint;
+    const point = gameToLatLng(pending?.point || actual);
+    if (point) {
+      if (!state.waypointMarker) {
+        const icon = L.divIcon({
+          className: 'terminal-marker', html: '<span class="map-waypoint-icon"></span>',
+          iconSize: [30, 36], iconAnchor: [15, 31]
+        });
+        state.waypointMarker = L.marker(point, { icon, title: 'Waypoint', zIndexOffset: 500 }).addTo(state.map);
+      } else if (!state.waypointMarker.getLatLng().equals(point)) state.waypointMarker.setLatLng(point);
+      state.waypointMarker.getElement()?.classList.toggle('is-pending', Boolean(pending));
+    } else if (state.waypointMarker) {
+      state.waypointMarker.remove();
+      state.waypointMarker = null;
+    }
+    const route = !pending && actual && Array.isArray(actual.route) ? actual.route : [];
+    const key = JSON.stringify(route);
+    if (key === state.routeKey) return;
+    state.routeKey = key;
+    const points = route.map(pair => Array.isArray(pair) ? gameToLatLng({ x: pair[0], y: pair[1] }) : null).filter(Boolean);
+    if (points.length < 2) {
+      if (state.route) { state.route.remove(); state.route = null; }
+    } else if (state.route) state.route.setLatLngs(points);
+    else {
+      state.route = L.polyline(points, {
+        renderer: L.svg(), color: '#8a36dc', weight: 6, opacity: 0.96, interactive: false, className: 'map-gps-route'
+      }).addTo(state.map);
+    }
+  }
+
+  function setFollowPlayer(following) {
+    state.followPlayer = following;
+    const button = el('follow-toggle');
+    button.classList.toggle('is-selected', following);
+    button.setAttribute('aria-pressed', String(following));
+    if (!tablet) button.textContent = following ? '◎ Suivi joueur' : '◎ Suivi désactivé';
   }
 
   async function setWaypointFromMap(latlng) {
     if (!state.mapMetadata || !state.mapMetadata.bounds) return;
     const point = latLngToGame(latlng);
-    await sendCommand('map.waypoint', point);
+    if (!tablet || !state.status?.gameConnected) return sendCommand('map.waypoint', point);
+    const pending = { point };
+    state.pendingWaypoint = pending;
+    renderNavigation();
+    const queued = await sendCommand('map.waypoint', point);
+    if (state.pendingWaypoint !== pending) return;
+    if (queued) {
+      pending.id = queued.id;
+      setTimeout(clearPending, 3500);
+    } else clearPending();
+
+    function clearPending() {
+      if (state.pendingWaypoint !== pending) return;
+      state.pendingWaypoint = null;
+      if (state.map) renderNavigation();
+    }
   }
 
   function setupEvents() {
-    if (document.body.classList.contains('tablet-shell')) {
+    if (tablet) {
       document.addEventListener('terminal:command', ({ detail }) => sendCommand(detail.action, detail.payload));
     }
     document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
@@ -1012,17 +1157,13 @@
     });
     el('refresh-catalog').addEventListener('click', () => refreshCatalog().catch(error => showToast(error.message, true)));
 
-    el('follow-toggle').addEventListener('click', event => {
-      state.followPlayer = !state.followPlayer;
-      event.currentTarget.classList.toggle('is-selected', state.followPlayer);
-      event.currentTarget.textContent = state.followPlayer ? '◎ Suivi joueur' : '◎ Suivi désactivé';
+    el('follow-toggle').addEventListener('click', () => {
+      setFollowPlayer(!state.followPlayer);
       if (state.followPlayer) renderMarkers();
     });
     el('recenter-map').addEventListener('click', () => {
-      state.followPlayer = true;
-      el('follow-toggle').classList.add('is-selected');
-      el('follow-toggle').textContent = '◎ Suivi joueur';
-      if (!state.status || !state.status.gameConnected || !state.status.game || !state.status.game.player) fitMapToWorld();
+      setFollowPlayer(true);
+      if (tablet || !state.status?.gameConnected || !state.status.game?.player) fitMapToWorld();
       renderMarkers();
     });
     el('zoom-in').addEventListener('click', () => { if (state.map) state.map.zoomIn(); });
@@ -1040,6 +1181,10 @@
   function start() {
     setupEvents();
     connectSocket();
+    if (tablet) api('/api/map/stations').then(stations => {
+      state.stations = Array.isArray(stations) ? stations : [];
+      renderStations();
+    }).catch(() => {});
     if (new URLSearchParams(location.search).get('garage') === 'visuels') {
       document.querySelector('.tab[data-tab="garage"]').click();
       el('garage-review-open').click();

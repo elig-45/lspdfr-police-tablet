@@ -57,11 +57,12 @@ $lspdfrEntryPoint = Join-Path $PSScriptRoot 'LspdfrEntryPoint.cs'
 $calloutCatalog = Join-Path $PSScriptRoot 'CalloutCatalog.cs'
 $trafficControl = Join-Path $PSScriptRoot 'TrafficControl.cs'
 if (-not $DevLogicOnly) {
-  & $csc /nologo /target:library /optimize+ /debug- /out:$output $referenceArgs $compileInputs
+  $hostInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs')
+  & $csc /nologo /target:library /optimize+ /debug- /out:$output $referenceArgs $hostInputs
   if ($LASTEXITCODE -ne 0) { throw "Bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $output"
   $reloadHost = Join-Path $PSScriptRoot 'DevelopmentReload.cs'
-  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $compileInputs $lspdfrEntryPoint $calloutCatalog $trafficControl $reloadHost
+  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $hostInputs $lspdfrEntryPoint $calloutCatalog $trafficControl $reloadHost
   if ($LASTEXITCODE -ne 0) { throw "LSPDFR bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $lspdfrOutput"
 }
