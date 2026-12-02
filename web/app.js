@@ -215,7 +215,7 @@
   }
 
   function setAgencyMark(target, agency, fallback, tablet) {
-    const imageUrl = tablet ? tabletAgencyEmblem(agency) : agency?.emblemUrl;
+    const imageUrl = agency?.visual?.state === 'approved' ? agency.visual.image : tablet ? tabletAgencyEmblem(agency) : agency?.emblemUrl;
     const textFallback = tablet ? '' : agency ? agencyMarkText(agency) : fallback;
     if (target.dataset.displayedMark === (imageUrl || textFallback)) return;
     target.dataset.displayedMark = imageUrl || textFallback;
@@ -664,91 +664,40 @@
           actions.append(button);
         }
       }
-      const upload = document.createElement('label');
-      upload.className = 'outline-button garage-review-import';
-      upload.innerHTML = 'Importer<input aria-label="Importer un visuel" type="file" accept="image/png,image/jpeg,image/webp">';
-      const fileInput = upload.firstElementChild;
-      let pasteButton, pasteZone, pasteStatus, uploading = false;
-      async function importVisual(file) {
-        if (!file || uploading) return;
-        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-          showToast('Choisis une image PNG, JPEG ou WebP.', true);
-          return;
-        }
-        if (file.size > 6 * 1024 * 1024 || !file.size) {
-          showToast('Image vide ou trop volumineuse (6 Mio maximum).', true);
-          return;
-        }
-        const agency = kind === 'agency' ? entry.id : entry.agencyId || 'unassigned';
-        const endpoint = kind === 'agency' ? 'emblem' : 'photo';
-        const params = new URLSearchParams({ agency, model: entry.spawnId?.toLowerCase() || '' });
-        uploading = true;
-        fileInput.disabled = true;
-        if (pasteButton) pasteButton.disabled = true;
-        if (pasteStatus) pasteStatus.textContent = 'Import en cours…';
-        try {
-          await api('/api/catalog/' + endpoint + '?' + params, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
-          await loadCatalog();
-          showToast(kind === 'agency' ? 'Écusson importé : ' + entry.name : 'Photo importée.');
-        } catch (error) {
-          if (pasteStatus) pasteStatus.textContent = 'Import impossible. Réessaie ou choisis un fichier.';
-          showToast(error.message, true);
-        } finally {
-          uploading = false;
-          fileInput.disabled = false;
-          fileInput.value = '';
-          if (pasteButton) pasteButton.disabled = false;
-        }
-      }
-      fileInput.addEventListener('change', event => importVisual(event.target.files[0]));
-
-      if (kind === 'agency' && (!visual.state || visual.state === 'missing')) {
-        pasteButton = document.createElement('button');
-        pasteButton.type = 'button';
-        pasteButton.className = 'outline-button';
-        pasteButton.textContent = 'Coller un logo';
-        pasteButton.setAttribute('aria-expanded', 'false');
-        pasteButton.setAttribute('aria-label', 'Coller un logo pour ' + entry.name);
-        pasteZone = document.createElement('div');
-        pasteZone.className = 'garage-review-paste';
-        pasteZone.hidden = true;
-        const field = document.createElement('textarea');
-        field.rows = 2;
-        field.placeholder = 'Ctrl+V / ⌘V ou appui long → Coller';
-        field.setAttribute('aria-label', 'Coller une image pour ' + entry.name);
-        pasteStatus = document.createElement('small');
-        pasteStatus.setAttribute('role', 'status');
-        pasteStatus.textContent = 'Copie une image, puis colle-la ici. Import automatique.';
-        pasteZone.append(field, pasteStatus);
-        pasteButton.addEventListener('click', () => {
-          // Only the selected row accepts a paste; no global clipboard interception.
-          const open = pasteZone.hidden;
-          for (const zone of list.querySelectorAll('.garage-review-paste')) zone.hidden = true;
-          for (const button of list.querySelectorAll('[data-emblem-paste]')) button.setAttribute('aria-expanded', 'false');
-          pasteZone.hidden = !open;
-          pasteButton.setAttribute('aria-expanded', String(open));
-          if (open) field.focus();
-        });
-        pasteButton.dataset.emblemPaste = 'true';
-        field.addEventListener('paste', event => {
-          event.preventDefault();
-          if (uploading || pasteZone.hidden) return;
-          const clipboard = event.clipboardData;
-          const file = Array.from(clipboard?.items || [])
-            .find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
-            || Array.from(clipboard?.files || []).find(item => item.type.startsWith('image/'));
-          field.value = '';
-          if (!file) {
-            pasteStatus.textContent = 'Aucune image copiée. Copie l’image elle-même, pas son adresse.';
+      // Agency emblems are maintained in the project, not imported by players.
+      if (kind === 'vehicle') {
+        const upload = document.createElement('label');
+        upload.className = 'outline-button garage-review-import';
+        upload.innerHTML = 'Importer<input aria-label="Importer un visuel" type="file" accept="image/png,image/jpeg,image/webp">';
+        const fileInput = upload.firstElementChild;
+        fileInput.addEventListener('change', async event => {
+          const file = event.target.files[0];
+          if (!file || fileInput.disabled) return;
+          if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+            showToast('Choisis une image PNG, JPEG ou WebP.', true);
+            fileInput.value = '';
             return;
           }
-          importVisual(file);
+          if (file.size > 6 * 1024 * 1024 || !file.size) {
+            showToast('Image vide ou trop volumineuse (6 Mio maximum).', true);
+            fileInput.value = '';
+            return;
+          }
+          const params = new URLSearchParams({ agency: entry.agencyId || 'unassigned', model: entry.spawnId?.toLowerCase() || '' });
+          fileInput.disabled = true;
+          try {
+            await api('/api/catalog/photo?' + params, { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+            await loadCatalog();
+            showToast('Photo importée.');
+          } catch (error) {
+            showToast(error.message, true);
+          } finally {
+            fileInput.disabled = false;
+            fileInput.value = '';
+          }
         });
-        field.addEventListener('input', () => { field.value = ''; });
-        actions.append(pasteButton);
-        row.append(pasteZone);
+        actions.append(upload);
       }
-      actions.append(upload);
       list.append(row);
     }
   }

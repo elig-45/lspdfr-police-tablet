@@ -584,9 +584,3 @@ main { padding: 19px 24px 16px; }
   .garage-review-tools :is(input, select) { flex-basis: 110px; }
 }
 
-/* Clipboard import stays scoped to the selected missing agency emblem. */
-.garage-review-paste { grid-column: 1 / -1; display: grid; gap: 6px; padding: 10px; border: 1px dashed var(--line); border-radius: 4px; background: var(--panel-raised); }
-.garage-review-paste[hidden] { display: none; }
-.garage-review-paste textarea { width: 100%; min-height: 48px; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 8px; box-sizing: border-box; }
-.garage-review-paste textarea:focus { outline: 2px solid var(--brass); outline-offset: 2px; }
-.garage-review-paste small { color: var(--muted); font-size: 12px; }

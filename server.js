@@ -8,7 +8,7 @@ const path = require('path');
 const sharp = require('sharp');
 const { WebSocketServer, WebSocket } = require('ws');
 const catalogScanner = require('./src/catalog');
-const { buildFleet, saveDecision } = require('./src/fleet');
+const { buildFleet, saveDecision, resolveAgencyEmblem } = require('./src/fleet');
 const { readStations } = require('./src/map-stations');
 const { assertOpenIVNotEditing, isOpenIVSafetyError } = require('./src/openiv-safety');
 
@@ -284,6 +284,11 @@ function serveEmblem(res, segments) {
 function serveGarageImage(res, pathname, folder) {
   const key = safeSegment(pathname.slice(folder.length + 2).replace(/\.webp$/i, ''));
   if (!key) return sendJson(res, 400, { error: 'invalid garage image' });
+  if (folder === 'garage-emblems') {
+    const emblem = resolveAgencyEmblem(key, DATA_DIR);
+    if (!emblem) return sendJson(res, 404, { error: 'emblem not found' });
+    return serveFile(res, emblem.file, 'private, no-cache');
+  }
   return serveFile(res, path.join(DATA_DIR, folder, key + '.webp'), 'private, no-cache');
 }
 
@@ -343,33 +348,31 @@ async function externalRequest(req, res) {
       const entry = catalogCache[kind === 'agency' ? 'agencies' : 'vehicles'].find(item => item.id === id);
       if (!entry || !['candidate', 'approved'].includes(entry.visual?.state) || !entry.visual.image)
         return sendJson(res, 404, { error: 'Aucun visuel à valider.' });
-      if (entry.visual.credit === 'Image importée')
-        return sendJson(res, 409, { error: 'Les fichiers importés sont validés par leur import.' });
+      if (['Image importée', 'Écusson fourni'].includes(entry.visual.credit))
+        return sendJson(res, 409, { error: 'Ce visuel est déjà validé.' });
       saveDecision(DATA_DIR, kind + ':' + id, decision);
       catalogCache = null;
       broadcast('catalog', { mediaUpdated: true });
       return sendJson(res, 200, { saved: true });
     }
 
-    if (req.method === 'POST' && ['/api/catalog/photo', '/api/catalog/emblem'].includes(pathname)) {
+    if (req.method === 'POST' && pathname === '/api/catalog/photo') {
       const agency = safeSegment(url.searchParams.get('agency'));
       const model = safeSegment(url.searchParams.get('model'));
-      const isEmblem = pathname.endsWith('/emblem');
       const contentType = String(req.headers['content-type'] || '').toLowerCase();
-      if (!agency || (!isEmblem && !model) || !['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
+      if (!agency || !model || !['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
         return sendJson(res, 415, { error: 'photo must be JPEG, PNG or WebP' });
       }
       if (!catalogCache) refreshCatalog();
-      const valid = isEmblem ? catalogCache.agencies.some(item => item.id === agency)
-        : catalogCache.vehicles.some(item => (item.agencyId || 'unassigned') === agency && item.spawnId.toLowerCase() === model);
+      const valid = catalogCache.vehicles.some(item => (item.agencyId || 'unassigned') === agency && item.spawnId.toLowerCase() === model);
       if (!valid) return sendJson(res, 404, { error: 'Agence ou véhicule absent du catalogue.' });
       try {
         const image = await readBody(req, MAX_CAPTURE_BYTES);
         if (!image.length) return sendJson(res, 400, { error: 'empty image' });
-        const targetDir = isEmblem ? path.join(DATA_DIR, 'garage-emblems') : path.join(DATA_DIR, 'captures', agency);
-        const file = (isEmblem ? agency : model) + '.webp';
+        const targetDir = path.join(DATA_DIR, 'captures', agency);
+        const file = model + '.webp';
         fs.mkdirSync(targetDir, { recursive: true });
-        const buffer = await sharp(image, { limitInputPixels: 45000000 }).rotate().resize({ width: isEmblem ? 480 : 1400, height: isEmblem ? 480 : 900, fit: 'inside', withoutEnlargement: true }).webp({ quality: 84 }).toBuffer();
+        const buffer = await sharp(image, { limitInputPixels: 45000000 }).rotate().resize({ width: 1400, height: 900, fit: 'inside', withoutEnlargement: true }).webp({ quality: 84 }).toBuffer();
         fs.writeFileSync(path.join(targetDir, file), buffer);
         catalogCache = null;
         broadcast('catalog', { mediaUpdated: true });
