@@ -771,7 +771,7 @@ namespace LSPDFRMobileCommandBridge
                 vehicle["photoUrl"] = vehicle["photoAvailable"] is bool && (bool)vehicle["photoAvailable"] ? GetValue(visual, "image") : null;
             }
             foreach (Dictionary<string, object> agency in agencies.Values)
-                agency["visual"] = AgencyVisual(agency, agencyCandidates, decisions);
+                agency["visual"] = AgencyVisual(agency);
             catalog["agencyAliases"] = aliases;
             catalog["agencies"] = agencies.Values.ToList();
             catalog["vehicles"] = vehicles.Values.ToList();
@@ -809,8 +809,7 @@ namespace LSPDFRMobileCommandBridge
             };
         }
 
-        private Dictionary<string, object> AgencyVisual(Dictionary<string, object> agency,
-            Dictionary<string, object> candidates, Dictionary<string, object> decisions)
+        private Dictionary<string, object> AgencyVisual(Dictionary<string, object> agency)
         {
             string id = SafeId(StringFrom(agency, "id"));
             string dictionary = StringFrom(agency, "emblemDictionary").ToLowerInvariant();
@@ -821,20 +820,7 @@ namespace LSPDFRMobileCommandBridge
                 return new Dictionary<string, object> { { "state", "approved" }, { "image", "/emblems/" + id + ".webp" }, { "credit", "Texture LSPDFR locale" } };
             string bundle = Path.Combine(packageRoot, "garage-emblems", id + ".webp");
             if (File.Exists(bundle)) return new Dictionary<string, object> { { "state", "approved" }, { "image", "/garage-emblems/" + id + ".webp" }, { "credit", "Écusson fourni" } };
-            Dictionary<string, object> candidate = GetValue(candidates, id) as Dictionary<string, object>;
-            object decisionValue;
-            decisions.TryGetValue("agency:" + id, out decisionValue);
-            string decision = decisionValue as string;
-            if (candidate == null || decision == "rejected") return new Dictionary<string, object> { { "state", "missing" } };
-            string candidateImage = StringFrom(candidate, "image");
-            string candidateFile = Path.Combine(dataRoot, "garage-emblems", Path.GetFileName(candidateImage));
-            if (!File.Exists(candidateFile)) return new Dictionary<string, object> { { "state", "missing" } };
-            return new Dictionary<string, object>
-            {
-                { "state", decision == "approved" ? "approved" : "candidate" },
-                { "image", "/garage-emblems/" + Path.GetFileName(candidateFile) },
-                { "source", GetValue(candidate, "source") }, { "credit", GetValue(candidate, "credit") }
-            };
+            return new Dictionary<string, object> { { "state", "missing" } };
         }
 
         private string FindGaragePhoto(string file)

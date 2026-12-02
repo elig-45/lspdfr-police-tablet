@@ -46,11 +46,14 @@ internal static class NativeVehicleCatalogHarness
                 "</Agencies>", new UTF8Encoding(false));
             Directory.CreateDirectory(Path.Combine(game, "lspdfr", "data", "custom"));
             File.WriteAllText(Path.Combine(game, "lspdfr", "data", "custom", "agency_custom.xml"),
-                "<Agencies><Agency><Name>LSPD Custom</Name><ShortName>LSPD</ShortName><ScriptName>lspd</ScriptName><TextureDictionary>custom_police_logo</TextureDictionary><TextureName>lspd_custom_badge</TextureName></Agency></Agencies>", new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(content, "data", "garage-sources.json"), "{\"packs\":{},\"photoCandidates\":{},\"agencyCandidates\":{}}", new UTF8Encoding(false));
+                "<Agencies><Agency><Name>LSPD Custom</Name><ShortName>LSPD</ShortName><ScriptName>lspd</ScriptName><TextureDictionary>custom_police_logo</TextureDictionary><TextureName>lspd_custom_badge</TextureName></Agency>" +
+                "<Agency><Name>Test Custom Agency</Name><ShortName>TCA</ShortName><ScriptName>test_custom_agency</ScriptName><TextureDictionary>missing_logo</TextureDictionary><TextureName>missing_badge</TextureName></Agency></Agencies>", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(content, "data", "garage-sources.json"), "{\"packs\":{},\"photoCandidates\":{},\"agencyCandidates\":{\"test_custom_agency\":{\"image\":\"candidate.webp\",\"source\":\"fixture\",\"credit\":\"candidate\"}}}", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(content, "data", "vanilla-emergency-vehicles.json"),
                 "{\"source\":\"fixture\",\"verifiedClass\":\"VC_EMERGENCY\",\"models\":[\"police\",\"lguard\",\"polbuffalo\"],\"fallbackAgencyByModel\":{\"lguard\":\"lslg_ems\"},\"fallbackAgency\":{\"id\":\"gtav_emergency\",\"name\":\"GTA V Emergency\",\"shortName\":\"GTA V\"},\"fallbackCategoriesByModel\":{\"lguard\":[\"emergency\"]}}", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(content, "data", "garage-emblems", "lspd.webp"), "fallback");
+            Directory.CreateDirectory(Path.Combine(local, "garage-emblems"));
+            File.WriteAllText(Path.Combine(local, "garage-emblems", "candidate.webp"), "candidate");
             File.WriteAllBytes(Path.Combine(local, "emblems", "lspd.webp"), Encoding.ASCII.GetBytes("RIFF0000WEBPVP8 "));
             File.WriteAllText(Path.Combine(local, "emblems", "manifest.json"),
                 "{\"schema\":2,\"gamePath\":\"" + game.Replace("\\", "\\\\") + "\",\"entries\":[{\"agencyId\":\"lspd\",\"dictionary\":\"custom_police_logo\",\"textureName\":\"lspd_custom_badge\",\"file\":\"lspd.webp\"}]}");
@@ -66,6 +69,9 @@ internal static class NativeVehicleCatalogHarness
             Dictionary<string, object> agencyVisual = (Dictionary<string, object>)Get(lspdAgency, "visual");
             Require((string)Get(agencyVisual, "image") == "/emblems/lspd.webp", "Exact native emblem must take priority over bundled fallback; got " + Get(agencyVisual, "image") + " (" + Get(agencyVisual, "credit") + "), url=" + Get(lspdAgency, "emblemUrl") + ", dict=" + Get(lspdAgency, "emblemDictionary") + ", tex=" + Get(lspdAgency, "emblemTextureName") + ".");
             Require((string)Get(lspdAgency, "emblemDictionary") == "custom_police_logo" && (string)Get(lspdAgency, "emblemTextureName") == "lspd_custom_badge", "Custom agency XML must override the native texture reference used for extraction.");
+            Dictionary<string, object> noLogoAgency = agencies.Find(row => (string)Get(row, "id") == "test_custom_agency");
+            Dictionary<string, object> noLogoVisual = (Dictionary<string, object>)Get(noLogoAgency, "visual");
+            Require((string)Get(noLogoVisual, "state") == "missing" && Get(noLogoVisual, "image") == null, "Agencies without an exact texture or bundled patch must use a placeholder instead of an unverified logo candidate.");
             Require(vehicles.Count == 4, "Only configured or known emergency vehicles must be retained, including vanilla fallback models.");
             Require(vehicles.All(row => !String.Equals((string)Get(row, "spawnId"), "adder", StringComparison.OrdinalIgnoreCase)), "Unassigned civilian DLC vehicles must be excluded.");
             Dictionary<string, object> police = vehicles.Find(row => (string)Get(row, "spawnId") == "police");
