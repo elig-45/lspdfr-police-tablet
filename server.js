@@ -10,6 +10,7 @@ const { WebSocketServer, WebSocket } = require('ws');
 const catalogScanner = require('./src/catalog');
 const { buildFleet, saveDecision, resolveAgencyEmblem } = require('./src/fleet');
 const { readStations } = require('./src/map-stations');
+const { execFile } = require('node:child_process');
 const { assertOpenIVNotEditing, isOpenIVSafetyError } = require('./src/openiv-safety');
 
 const APP_NAME = 'LSPDFRMobileCommand';
@@ -204,8 +205,24 @@ function broadcast(type, data) {
   }
 }
 
+let emblemAttempted = false;
+let emblemPreparation = null;
 function refreshCatalog() {
-  catalogCache = buildFleet(catalogScanner.scanWithCachedDlc(config.gamePath || '', DATA_DIR), DATA_DIR);
+  const catalog = catalogScanner.scanWithCachedDlc(config.gamePath || '', DATA_DIR);
+  catalogCache = buildFleet(catalog, DATA_DIR);
+  if (!emblemAttempted && process.platform === 'win32' && catalog.agencies.some(a => catalogScanner.nativeEmblemReference(a) && !a.emblemUrl)) {
+    emblemAttempted = true;
+    emblemPreparation = execFile(process.execPath, [path.join(PROJECT_DIR, 'tools', 'build-agency-emblems.js')], {
+      cwd: PROJECT_DIR, windowsHide: true, timeout: 180000, maxBuffer: 1024 * 1024,
+      env: { ...process.env, GTA_ROOT: config.gamePath }
+    }, (error, stdout) => {
+      emblemPreparation = null;
+      if (error) log('Native emblem extraction: ' + error.message);
+      else log(String(stdout).trim().slice(0, 2000));
+      catalogCache = null;
+      broadcast('catalog', { mediaUpdated: true });
+    });
+  }
   return catalogCache;
 }
 
@@ -348,7 +365,7 @@ async function externalRequest(req, res) {
       const entry = catalogCache[kind === 'agency' ? 'agencies' : 'vehicles'].find(item => item.id === id);
       if (!entry || !['candidate', 'approved'].includes(entry.visual?.state) || !entry.visual.image)
         return sendJson(res, 404, { error: 'Aucun visuel à valider.' });
-      if (['Image importée', 'Écusson fourni'].includes(entry.visual.credit))
+      if (['Image importée', 'Écusson fourni', 'Texture LSPDFR locale'].includes(entry.visual.credit))
         return sendJson(res, 409, { error: 'Ce visuel est déjà validé.' });
       saveDecision(DATA_DIR, kind + ':' + id, decision);
       catalogCache = null;
@@ -607,6 +624,7 @@ const heartbeat = setInterval(() => {
 }, 1000);
 
 function shutdown() {
+  if (emblemPreparation) emblemPreparation.kill();
   clearInterval(heartbeat);
   externalServer.close();
   bridgeServer.close();

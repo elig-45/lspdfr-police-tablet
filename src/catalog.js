@@ -51,6 +51,7 @@ function parseAgencyXml(xml) {
       scriptName,
       emblem: textureName || textureDictionary,
       emblemDictionary: textureDictionary,
+      emblemTextureName: textureName,
       badgeModel: textBetween(agencyBlock, 'BadgeModel'),
       vehicles: []
     };
@@ -388,6 +389,21 @@ function scanWithCachedDlc(gamePath, dataPath) {
   return mergeInventory(scan(gamePath, dataPath), readInventory(dataPath, gamePath), dataPath);
 }
 
+function nativeEmblemReference(agency) {
+  const dictionary = String(agency.emblemDictionary || '').toLowerCase();
+  const textureName = String(agency.emblemTextureName || '').toLowerCase();
+  if (!/^[a-z0-9_-]{1,128}$/.test(dictionary) || !/^[a-z0-9_-]{1,128}$/.test(textureName)) return null;
+  return { dictionary, textureName };
+}
+
+function nativeEmblemManifest(gamePath, dataPath) {
+  try {
+    const value = JSON.parse(fs.readFileSync(path.join(dataPath, 'emblems', 'manifest.json'), 'utf8'));
+    if (value.schema !== 2 || path.resolve(value.gamePath).toLowerCase() !== path.resolve(gamePath).toLowerCase()) return new Map();
+    return new Map(value.entries.map(entry => [entry.agencyId, entry]));
+  } catch (_) { return new Map(); }
+}
+
 function scan(gamePath, dataPath) {
   const agencyFile = path.join(gamePath, 'lspdfr', 'data', 'agency.xml');
   let parsed = { agencies: [], vehicles: [] };
@@ -429,9 +445,14 @@ function scan(gamePath, dataPath) {
     }
   }
 
+  const nativeEmblems = nativeEmblemManifest(gamePath, dataPath);
   for (const agency of parsed.agencies) {
-    const emblemPath = path.join(dataPath, 'emblems', safeId(agency.id) + '.webp');
-    agency.emblemUrl = fs.existsSync(emblemPath) ? '/emblems/' + encodeURIComponent(safeId(agency.id)) + '.webp' : null;
+    const ref = nativeEmblemReference(agency);
+    const entry = nativeEmblems.get(agency.id);
+    const file = safeId(agency.id) + '.webp';
+    agency.emblemUrl = ref && entry && entry.dictionary === ref.dictionary &&
+      entry.textureName === ref.textureName && entry.file === file &&
+      fs.existsSync(path.join(dataPath, 'emblems', file)) ? '/emblems/' + encodeURIComponent(safeId(agency.id)) + '.webp' : null;
   }
 
   return {
@@ -469,4 +490,4 @@ function countRpfArchives(root) {
   return { count, sample };
 }
 
-module.exports = { scan, scanInstalled, scanWithCachedDlc, parseAgencyXml, parseVehicleMetadata, safeId };
+module.exports = { scan, scanInstalled, scanWithCachedDlc, parseAgencyXml, parseVehicleMetadata, safeId, nativeEmblemReference };

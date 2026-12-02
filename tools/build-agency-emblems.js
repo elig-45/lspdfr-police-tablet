@@ -40,20 +40,6 @@ function findFile(root, filename) {
   return null;
 }
 
-function assetFor(agency) {
-  const shortName = String(agency.shortName || '').toUpperCase();
-  const agencyId = String(agency.id || '').toLowerCase();
-  const emblemDictionary = String(agency.emblemDictionary || '').toLowerCase();
-  if (agency.badgeModel === 'prop_fib_badge') return { kind: 'badge', model: 'prop_fib_badge' };
-  if (emblemDictionary === 'web_lossantospolicedept') return { kind: 'texture', name: emblemDictionary };
-  if (emblemDictionary === 'web_doa') return { kind: 'texture', name: emblemDictionary };
-  if (emblemDictionary === 'dia_police' && /^lssd(?:_|$)/.test(agencyId)) return { kind: 'texture', name: emblemDictionary };
-  if (shortName === 'NOOSE') return { kind: 'texture', name: 'web_nationalofficeofsecurityenforcement' };
-  if (shortName === 'LSPD' && agencyId.startsWith('lspd_')) return { kind: 'texture', name: 'web_lossantospolicedept' };
-  if (shortName === 'LSSD' && agencyId.startsWith('lssd_')) return { kind: 'texture', name: 'dia_police' };
-  return null;
-}
-
 async function rage(rageExe, gamePath, keyCache, args) {
   return execFileAsync(rageExe, args, {
     cwd: PROJECT_DIR,
@@ -68,45 +54,59 @@ async function rage(rageExe, gamePath, keyCache, args) {
   });
 }
 
-async function exportTexture(rageExe, gamePath, keyCache, scaleformArchive, workRoot, textureName) {
-  const output = path.join(workRoot, 'textures', textureName);
+async function exportTexture(rageExe, gamePath, keyCache, scaleformArchive, workRoot, ref) {
+  const output = path.join(workRoot, 'textures', ref.dictionary, ref.textureName);
   fs.mkdirSync(output, { recursive: true });
-  await rage(rageExe, gamePath, keyCache, [
-    'textures', scaleformArchive, textureName + '.ytd', '--output', output, '--format', 'webp', '--no-update-check'
+  if (scaleformArchive) {
+    try {
+      await rage(rageExe, gamePath, keyCache, [
+        'textures', scaleformArchive, ref.dictionary + '.ytd', '--output', output, '--format', 'webp', '--no-update-check'
+      ]);
+      const file = findFile(output, ref.textureName + '.webp');
+      if (file) return file;
+    } catch (_) {}
+  }
+  // Existing vehicle-preview index: exact dictionary + texture only. Never index the whole game here.
+  const db = path.join(DATA_DIR, 'rage-catalog', 'catalog.sqlite');
+  const key = findFile(keyCache, 'gtav_aes_key.dat');
+  if (!key || !fs.existsSync(db)) return null;
+  const keys = path.dirname(key);
+  const search = await rage(rageExe, gamePath, keyCache, [
+    'catalog', 'search', '--kind', 'texture', ref.textureName,
+    '--db', db, '--keys', keys, '--json', '--no-update-check'
   ]);
-  return findFile(output, textureName + '.webp');
-}
-
-async function exportFibBadge(rageExe, gamePath, keyCache, workRoot) {
-  const rootArchive = path.join(gamePath, 'x64c.rpf');
-  const nestedArchivePath = 'levels/gta5/props/lev_des/v_minigame.rpf';
-  const archiveOutput = path.join(workRoot, 'fib-archive');
-  fs.mkdirSync(archiveOutput, { recursive: true });
-  await rage(rageExe, gamePath, keyCache, ['extract', rootArchive, nestedArchivePath, '-o', archiveOutput, '--no-update-check']);
-  const archive = findFile(archiveOutput, 'v_minigame.rpf');
-  if (!archive) throw new Error('archive FIB de GTA V introuvable après extraction');
-
-  const output = path.join(workRoot, 'badges');
-  fs.mkdirSync(output, { recursive: true });
-  await rage(rageExe, gamePath, keyCache, [
-    'screenshot', archive, 'prop_fib_badge.ydr', '--views', 'iso', '--size', '256x256',
-    '--format', 'webp', '--background', 'transparent', '--output', output, '--no-update-check'
-  ]);
-  return findFile(output, 'prop_fib_badge.webp');
+  const start = search.stdout.indexOf('{');
+  if (start < 0) return null;
+  const candidates = (JSON.parse(search.stdout.slice(start)).results || []).filter(entry => {
+    const resource = String(entry.key || '').replace(/\\/g, '/').toLowerCase();
+    const archive = entry.archive && entry.archive.path;
+    if (!archive || !fs.existsSync(archive)) return false;
+    const relative = path.relative(gamePath, path.resolve(archive));
+    return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative) &&
+      path.posix.basename(resource) === ref.dictionary + '.ytd#' + ref.textureName;
+  });
+  const selected = candidates.find(entry => entry.winner === true) || (candidates.length === 1 ? candidates[0] : null);
+  if (!selected) return null;
+  const indexed = path.join(workRoot, 'indexed', ref.dictionary, ref.textureName);
+  fs.mkdirSync(indexed, { recursive: true });
+  await rage(rageExe, gamePath, keyCache, ['catalog', 'get', String(selected.id), '--db', db, '--keys', keys, '--output', indexed, '--no-update-check']);
+  const dictionary = findFile(indexed, ref.dictionary + '.ytd');
+  if (!dictionary) return null;
+  await rage(rageExe, gamePath, keyCache, ['textures', dictionary, '--output', output, '--format', 'webp', '--no-update-check']);
+  return findFile(output, ref.textureName + '.webp');
 }
 
 async function main() {
   await assertOpenIVNotEditing();
   const gamePath = gameRoot();
   const agencyFile = path.join(gamePath, 'lspdfr', 'data', 'agency.xml');
-  const updateRpf = path.join(gamePath, 'mods', 'update', 'update.rpf');
+  const updateRpf = [path.join(gamePath, 'mods', 'update', 'update.rpf'), path.join(gamePath, 'update', 'update.rpf')].find(file => fs.existsSync(file));
   const rageExe = path.join(PROJECT_DIR, 'tools', 'rage.exe');
   const keyCache = path.join(APP_HOME, 'rage-cli-key-cache');
   if (!fs.existsSync(agencyFile)) throw new Error('agency.xml introuvable; le catalogue reste utilisable sans écussons extraits.');
-  if (!fs.existsSync(updateRpf)) throw new Error('mods/update/update.rpf introuvable; aucune image d’écusson n’a été générée.');
   if (!fs.existsSync(rageExe)) throw new Error('RAGE CLI absent du projet.');
 
-  const parsed = catalog.parseAgencyXml(fs.readFileSync(agencyFile, 'utf8'));
+  const parsed = catalog.scan(gamePath, DATA_DIR);
   const workRoot = path.join(DATA_DIR, 'work', 'emblems-' + Date.now() + '-' + process.pid);
   const scaleformOutput = path.join(workRoot, 'scaleform');
   fs.mkdirSync(scaleformOutput, { recursive: true });
@@ -116,28 +116,22 @@ async function main() {
   const entries = [];
   const warnings = [];
   try {
-    await rage(rageExe, gamePath, keyCache, [
-      'extract', updateRpf, 'x64/data/cdimages/scaleform_generic.rpf', '-o', scaleformOutput, '--no-update-check'
-    ]);
-    const scaleformArchive = findFile(scaleformOutput, 'scaleform_generic.rpf');
-    if (!scaleformArchive) throw new Error('scaleform_generic.rpf absent après extraction');
+    let scaleformArchive = null;
+    if (updateRpf) {
+      try {
+        await rage(rageExe, gamePath, keyCache, ['extract', updateRpf, 'x64/data/cdimages/scaleform_generic.rpf', '-o', scaleformOutput, '--no-update-check']);
+        scaleformArchive = findFile(scaleformOutput, 'scaleform_generic.rpf');
+      } catch (error) { warnings.push('scaleform_generic: ' + error.message); }
+    }
 
     const exportedTextures = new Map();
-    let fibBadge = null;
     for (const agency of parsed.agencies) {
-      const source = assetFor(agency);
-      if (!source) continue;
+      const ref = catalog.nativeEmblemReference(agency);
+      if (!ref) continue;
       try {
-        let imagePath;
-        if (source.kind === 'texture') {
-          if (!exportedTextures.has(source.name)) {
-            exportedTextures.set(source.name, await exportTexture(rageExe, gamePath, keyCache, scaleformArchive, workRoot, source.name));
-          }
-          imagePath = exportedTextures.get(source.name);
-        } else {
-          if (!fibBadge) fibBadge = await exportFibBadge(rageExe, gamePath, keyCache, workRoot);
-          imagePath = fibBadge;
-        }
+        const key = ref.dictionary + '#' + ref.textureName;
+        if (!exportedTextures.has(key)) exportedTextures.set(key, await exportTexture(rageExe, gamePath, keyCache, scaleformArchive, workRoot, ref));
+        const imagePath = exportedTextures.get(key);
         if (!imagePath || !fs.existsSync(imagePath)) throw new Error('image source absente');
         const imageBuffer = fs.readFileSync(imagePath);
         const metadata = await sharp(imageBuffer).metadata();
@@ -145,29 +139,24 @@ async function main() {
         const outputName = agency.id.replace(/[^a-z0-9_-]/gi, '_') + '.webp';
         const outputPath = path.join(EMBLEM_DIR, outputName);
         fs.writeFileSync(outputPath, imageBuffer);
-        entries.push({ agencyId: agency.id, agencyName: agency.name, source: source.kind === 'badge' ? source.model + '.ydr' : source.name + '.ytd', file: outputName });
+        entries.push({ agencyId: agency.id, agencyName: agency.name, dictionary: ref.dictionary, textureName: ref.textureName, file: outputName });
       } catch (error) {
         warnings.push(agency.id + ': ' + error.message);
       }
     }
 
     const manifestPath = path.join(EMBLEM_DIR, 'manifest.json');
-    let previous = { entries: [] };
-    try { previous = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch (_) {}
-    const currentFiles = new Set(entries.map(entry => entry.file));
-    for (const entry of previous.entries || []) {
-      if (!currentFiles.has(entry.file)) {
-        const candidate = path.resolve(EMBLEM_DIR, entry.file);
-        if (candidate.startsWith(path.resolve(EMBLEM_DIR) + path.sep) && fs.existsSync(candidate)) fs.rmSync(candidate, { force: true });
-      }
-    }
-    fs.writeFileSync(manifestPath, JSON.stringify({
+    // Do not delete older cache files; only exact verified exports are advertised.
+    const temporary = manifestPath + '.' + process.pid + '.tmp';
+    fs.writeFileSync(temporary, JSON.stringify({
+      schema: 2,
       gamePath,
       generatedAt: new Date().toISOString(),
       source: 'Textures et modèles GTA V Legacy locaux; aucun visuel générique ni image synthétique.',
       entries,
       warnings
     }, null, 2), 'utf8');
+    fs.renameSync(temporary, manifestPath);
 
     process.stdout.write('Écussons locaux exportés: ' + entries.length + '/' + parsed.agencies.length + '\n');
     for (const warning of warnings) process.stdout.write('Avertissement: ' + warning + '\n');
