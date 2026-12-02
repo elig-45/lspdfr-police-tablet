@@ -378,16 +378,27 @@
 .tablet-shell .subject-photo-empty svg { color: #6c8496; }
 .tablet-shell .subject-file-header,
 .tablet-shell .subject-actions h2 { min-height: 45px; font-size: 15px; font-weight: 650; }
-.tablet-shell .agency-list { padding: 0; }
-.tablet-shell .agency-item { padding: 8px 12px; border-bottom-color: var(--line); }
+.tablet-shell #panel-garage .garage-layout { grid-template-columns: minmax(88px, 104px) minmax(0, 1fr); gap: 8px; }
+.tablet-shell #panel-garage .agency-column { overflow: hidden; }
+.tablet-shell #panel-garage .column-title { min-height: 38px; padding-inline: 8px; }
+.tablet-shell #panel-garage .column-title .eyebrow { font-size: 10px; white-space: nowrap; }
+.tablet-shell #panel-garage .agency-list { padding: 3px; }
+.tablet-shell #panel-garage .agency-item { min-height: 66px; flex-direction: column; justify-content: center; gap: 3px; padding: 5px 2px; border-bottom-color: var(--line); }
 .tablet-shell .agency-item:hover { background: var(--panel-raised); }
 .tablet-shell .agency-item.is-active { background: var(--tablet-command); border-color: transparent; border-left-color: var(--brass); }
-.tablet-shell .agency-copy strong { font-size: 13px; white-space: normal; }
-.tablet-shell .agency-copy small { font-size: 12px; }
+.tablet-shell #panel-garage .agency-copy { align-items: center; gap: 1px; width: 100%; }
+.tablet-shell #panel-garage .agency-copy strong { max-width: 100%; font-size: 10px; line-height: 1.15; white-space: nowrap; }
+.tablet-shell #panel-garage .agency-copy small { font-size: 9px; line-height: 1.1; }
+.tablet-shell #panel-garage .agency-emblem,
+.tablet-shell #panel-garage .agency-emblem-placeholder { width: 34px; height: 34px; object-fit: contain; }
+.tablet-shell #panel-garage .agency-all-mark { font-size: 7px; }
 .tablet-shell .agency-emblem, .tablet-shell .map-avatar { background: transparent; border: 0; }
 .tablet-shell .vehicle-grid { grid-auto-rows: max-content; }
 .tablet-shell .vehicle-card.is-selected { box-shadow: none; outline: 1px solid var(--brass); }
 .tablet-shell .vehicle-agency-tag { background: #243b4d; color: #fff; border: 0; }
+.tablet-shell #panel-garage .agency-emblem-placeholder { background: #e8edf0; }
+.tablet-shell #panel-garage .vehicle-card { background: var(--panel); color: var(--text); }
+.tablet-shell #panel-garage .vehicle-info { background: var(--panel); color: var(--text); }
 .tablet-shell .vehicle-fav { width: 44px; min-height: 44px; border-radius: 4px; background: transparent; color: var(--muted); }
 .tablet-shell .vehicle-fav.is-favorite { color: #775114; }
 .tablet-shell .map-missing { background: #fff; color: var(--text); box-shadow: none; }
@@ -418,7 +429,7 @@
   .record-directory, .tablet-control-layout { align-items: start; }
   .tablet-shell .map-layout { min-height: 0; align-items: stretch; }
   .tablet-shell .map-layout .map-stage { min-height: clamp(250px, 57dvh, 650px); }
-  .tablet-shell .garage-layout { display: grid; grid-template-columns: minmax(166px, 1fr) minmax(0, 3fr); }
+  .tablet-shell #panel-garage .garage-layout { display: grid; grid-template-columns: minmax(88px, 104px) minmax(0, 1fr); }
   .tablet-shell .agency-list { max-height: min(56dvh, 520px); }
   .tablet-shell .vehicle-column { min-height: 0; }
   .tablet-shell .vehicle-grid { flex: 0 1 auto; max-height: min(56dvh, 520px); }
@@ -440,10 +451,14 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
+  .tablet-shell #panel-garage .garage-layout { grid-template-columns: minmax(0, 1fr); }
   .tablet-shell :is(.garage-layout, .map-layout, .callout-layout) { flex: 0 0 auto; }
   .tablet-shell .agency-column { max-height: none; }
   .tablet-shell .agency-list { display: flex; padding: 4px; overflow-x: auto; }
-  .tablet-shell .agency-item { flex: 0 0 9.5rem; min-width: 0; max-width: none; padding: 8px; }
+  .tablet-shell #panel-garage .agency-list { gap: 4px; }
+  .tablet-shell #panel-garage .agency-item { flex: 0 0 66px; min-width: 0; max-width: none; min-height: 70px; padding: 5px 2px; }
+  .tablet-shell #panel-garage .agency-copy strong { font-size: 9px; }
+  .tablet-shell #panel-garage .agency-copy small { display: none; }
   .tablet-shell .agency-footnote { display: none; }
   .tablet-shell .map-layout { gap: 0; }
   .tablet-shell .map-sidebar { overflow: visible; }

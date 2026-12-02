@@ -320,6 +320,110 @@
       "name": "NOOSE Multi-Agency Pack",
       "source": "https://www.gta5-mods.com/vehicles/noose",
       "agency": "noose"
+    },
+    "11john11_lspd_pack": {
+      "name": "LSPD Pack 3.1",
+      "source": "https://www.gta5-mods.com/vehicles/lspd-lssd-pack",
+      "agency": "lspd",
+      "vehicles": {
+        "pscout": [
+          "lspd",
+          "Scout",
+          "suv"
+        ],
+        "pscoutnew": [
+          "lspd",
+          "Scout Valor",
+          "suv"
+        ],
+        "polalamoold": [
+          "lspd",
+          "Alamo Retro",
+          "classic"
+        ],
+        "polsadlerk9": [
+          "lspd",
+          "Sadler K9",
+          "k9"
+        ],
+        "poleveron": [
+          "lspd",
+          "Everon",
+          "suv"
+        ],
+        "lspdb": [
+          "lspd",
+          "Wintergreen",
+          "motorcycle"
+        ],
+        "polspeedo": [
+          "lspd",
+          "Speedo",
+          "transport"
+        ],
+        "polriot": [
+          "lspd",
+          "Riot",
+          "tactical"
+        ],
+        "swatstalker": [
+          "lspd",
+          "Landstalker XL",
+          "tactical"
+        ]
+      }
+    },
+    "11john11_lssd_pack": {
+      "name": "LSSD Pack 2.0b",
+      "source": "https://www.gta5-mods.com/vehicles/los-santos-county-sheriff-department-pack",
+      "agency": "lssd",
+      "vehicles": {
+        "sheriffscoutnew": [
+          "lssd",
+          "Scout · barre lumineuse alternative",
+          "suv"
+        ],
+        "sheriffalamo": [
+          "lssd",
+          "Alamo",
+          "suv"
+        ],
+        "sheriffroamer": [
+          "lssd",
+          "Landroamer",
+          "suv"
+        ],
+        "sherifffug": [
+          "lssd",
+          "Fugitive",
+          "patrol"
+        ],
+        "sheriffstalker": [
+          "lssd",
+          "Landstalker",
+          "suv"
+        ],
+        "sheriffcq4": [
+          "lssd",
+          "Coquette",
+          "patrol"
+        ],
+        "sheriffthrust": [
+          "lssd",
+          "Thrust",
+          "motorcycle"
+        ],
+        "sheriffrumpo": [
+          "lssd",
+          "Rumpo",
+          "transport"
+        ],
+        "sheriffinsurgent": [
+          "lssd",
+          "Insurgent",
+          "tactical"
+        ]
+      }
     }
   },
   "agencyCandidates": {
@@ -340,62 +444,114 @@
     "jmbearcat|centurion": {
       "file": "jmbearcat-centurion",
       "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-7.jpg",
-      "credit": "Jacobmaate · Brute Centurion"
+      "credit": "Jacobmaate · Brute Centurion",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/lore-bearcat"
     },
     "jmbearcat|riot3": {
       "file": "jmbearcat-riot3",
       "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-1.jpg",
-      "credit": "Jacobmaate · Brute Centurion"
+      "credit": "Jacobmaate · Brute Centurion",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/lore-bearcat"
     },
     "jmbearcat|centurionlspd": {
       "file": "jmbearcat-centurionlspd",
       "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-10.jpg",
-      "credit": "Jacobmaate · Brute Centurion"
+      "credit": "Jacobmaate · Brute Centurion",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/lore-bearcat"
     },
     "jmbearcat|centurionlssd": {
       "file": "jmbearcat-centurionlssd",
       "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-11.jpg",
-      "credit": "Jacobmaate · Brute Centurion"
-    },
-    "jmbearcat|centurionfib": {
-      "file": "jmbearcat-centurionfib",
-      "url": "https://img.gta5-mods.com/q75-w650/images/lore-bearcat/bb38f8-JMbearcat-14.jpg",
-      "credit": "Jacobmaate · Brute Centurion"
+      "credit": "Jacobmaate · Brute Centurion",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/lore-bearcat"
     },
     "11john11_sapo_pack|afpolice": {
       "file": "11john11_sapo_pack-afpolice",
       "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-policing-overhaul-vehicle-pack-lspd-lssd-more-add-on-replace/3701cb-usaf.png",
-      "credit": "11john11 et Pieske · SAPO"
+      "credit": "11john11 et Pieske · SAPO",
+      "verified": true,
+      "source": "https://www.lcpdfr.com/downloads/gta5mods/vehiclemodels/51142-san-andreas-policing-overhaul-vehicle-pack-lspd-lssd-more/"
     },
     "bravopranger|prangerbu": {
       "file": "bravopranger-prangerbu",
       "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/da57e6-GTA5_2021_05_17_11_46_21_119.jpg",
-      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens"
     },
     "bravopranger|prangerplane": {
       "file": "bravopranger-prangerplane",
       "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/da57e6-GTA5_2021_05_15_14_24_17_480.jpg",
-      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens"
     },
     "bravopranger|parkbf400": {
       "file": "bravopranger-parkbf400",
       "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/306d87-271590_20210220015550_1.jpg",
-      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens"
     },
     "bravopranger|saspsteed": {
       "file": "bravopranger-saspsteed",
       "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/cbb824-271590_20201013125703_1.jpg",
-      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens"
     },
     "bravopranger|prangerverus": {
       "file": "bravopranger-prangerverus",
       "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/a89617-271590_20210218014739_1.jpg",
-      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens"
     },
     "bravopranger|proutlaw": {
       "file": "bravopranger-proutlaw",
       "url": "https://img.gta5-mods.com/q75-w650/images/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens/cbb824-271590_20201020124840_1.png",
-      "credit": "Bravo-1-Charlie · State Park Ranger Pack"
+      "credit": "Bravo-1-Charlie · State Park Ranger Pack",
+      "verified": true,
+      "source": "https://www.gta5-mods.com/vehicles/san-andreas-state-park-rangers-pack-add-on-replace-sounds-cargens"
+    },
+    "11john11_lspd_pack|polsadlerk9": {
+      "file": "lspdpack-polsadlerk9",
+      "url": "https://img.gta5-mods.com/q95/images/lspd-lssd-pack/ae577c-GTA5_2021_03_25_22_44_15_954.png",
+      "credit": "11john11 · LSPD K-9 Sadler",
+      "source": "https://www.gta5-mods.com/vehicles/lspd-lssd-pack",
+      "verified": true
+    },
+    "11john11_lspd_pack|poleveron": {
+      "file": "lspdpack-poleveron",
+      "url": "https://img.gta5-mods.com/q95/images/lspd-lssd-pack/51fe83-everon3.png",
+      "credit": "11john11 · LSPD Everon",
+      "source": "https://www.gta5-mods.com/vehicles/lspd-lssd-pack",
+      "verified": true
+    },
+    "11john11_lspd_pack|lspdb": {
+      "file": "lspdpack-lspdb",
+      "url": "https://img.gta5-mods.com/q95/images/lspd-lssd-pack/51fe83-GTA5_2021_05_11_20_12_58_0092.png",
+      "credit": "11john11 · LSPD Wintergreen",
+      "source": "https://www.gta5-mods.com/vehicles/lspd-lssd-pack",
+      "verified": true
+    },
+    "11john11_lssd_pack|sheriffcq4": {
+      "file": "lssdpack-sheriffcq4",
+      "url": "https://img.gta5-mods.com/q95/images/los-santos-county-sheriff-department-pack/02b2d8-GTA5_2020_11_22_19_31_27_496.png",
+      "credit": "11john11 · LSSD Coquette",
+      "source": "https://www.gta5-mods.com/vehicles/los-santos-county-sheriff-department-pack",
+      "verified": true
+    },
+    "11john11_lssd_pack|sheriffinsurgent": {
+      "file": "lssdpack-sheriffinsurgent",
+      "url": "https://img.gta5-mods.com/q95/images/los-santos-county-sheriff-department-pack/6fcb68-13.png",
+      "credit": "11john11 · LSSD Insurgent",
+      "source": "https://www.gta5-mods.com/vehicles/los-santos-county-sheriff-department-pack",
+      "verified": true
     }
   }
 }

@@ -139,6 +139,8 @@ internal static class NativeTabletApplicationHarness
             Require(status == 400 && response.Contains("livery"), "Unverified vehicle livery was accepted.");
             response = Request(port, "POST", "/api/commands", "application/json", Json("{\"action\":\"vehicle.spawn\",\"payload\":{\"model\":\"police\",\"vehicleId\":\"lspd|police\",\"livery\":1,\"extras\":[3],\"mode\":\"driver\"}}"), out status);
             Require(status == 202, "A verified vehicle spawn request was not queued.");
+            response = Request(port, "POST", "/api/commands", "application/json", Json("{\"action\":\"vehicle.spawn\",\"payload\":{\"model\":\"police\",\"vehicleId\":\"lspd|police\",\"mode\":\"front\"}}"), out status);
+            Require(status == 429 && response.Contains("retryAfterMs"), "A second spawn inside the configured cooldown must be rate limited.");
             response = Request(port, "POST", "/api/commands", "application/json", Json("{\"action\":\"map.waypoint\",\"payload\":{\"x\":12.5,\"y\":-42}}"), out status);
             Require(status == 202, "A valid waypoint was not queued.");
             response = Request(port, "POST", "/api/commands", "application/json", Json("{\"action\":\"map.waypoint\",\"payload\":{\"x\":12000,\"y\":-42}}"), out status);
