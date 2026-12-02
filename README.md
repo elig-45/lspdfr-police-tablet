@@ -107,6 +107,8 @@ Le build écrit les DLL dans `build\out` et les laisse dans le projet.
 
 Sur cette installation, `startup.rphs` charge déjà les plugins RPH au lancement. Lance GTA comme d’habitude avec RAGE Plugin Hook, puis prends ton service au commissariat et choisis ton agence. LSPDFR charge son adaptateur à la première prise de service. Quand tu quittes les menus et reprends le contrôle, Dispatch s’active et le terminal affiche ton agence. L’adaptateur suspend la liaison en fin de service et la reprend à la patrouille suivante. Le serveur utilise le bridge RPH tant que l’adaptateur ne transmet pas de données.
 
+Dans **Intervention**, le bouton **Prendre son service · Force Duty** envoie la commande `ForceDuty` de LSPDFR via la console RAGE Plugin Hook. GTA V doit être au premier plan, en jeu, avec la console fermée avant la demande. Le pont utilise la touche de console configurée dans `RagePluginHook.ini`. Le terminal affiche **En service** lorsque LSPDFR confirme la prise de service.
+
 Après remplacement de la DLL de l’adaptateur, une partie déjà ouverte peut conserver l’ancienne version en mémoire. Le prochain lancement normal de LSPDFR chargera la nouvelle à la prise de service. Pour l’appliquer dans la partie actuelle, il faut recharger LSPDFR une seule fois, hors intervention, puis reprendre le service au commissariat.
 
 ## Développer pendant une partie

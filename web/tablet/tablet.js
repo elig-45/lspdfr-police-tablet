@@ -83,8 +83,31 @@ async function startTablet() {
   }
   const dispatchTools = make('div', 'tablet-dispatch-tools', '');
   const dutyChip = dispatchHeading.querySelector('.duty-chip');
-  dispatchTools.append(dutyChip);
+  const dutyStart = make('button', 'primary-button is-hidden', 'Prendre son service · Force Duty');
+  dutyStart.type = 'button';
+  const dutyHint = make('span', 'tablet-duty-hint is-hidden', '');
+  const dutyAction = make('div', 'tablet-duty-action', '');
+  dutyAction.append(dutyStart, dutyHint);
+  dispatchTools.append(dutyChip, dutyAction);
   dispatchHeading.append(dispatchTools);
+  let dutyRequestedUntil = 0;
+  function renderDutyAction() {
+    const show = latestStatus?.gameConnected && !latestStatus?.game?.onDuty && latestStatus?.bridgeSource === 'rage';
+    const available = !!latestStatus?.forceDutyAvailable;
+    const pending = Date.now() < dutyRequestedUntil;
+    dutyStart.classList.toggle('is-hidden', !show || !available);
+    dutyStart.disabled = pending;
+    dutyStart.textContent = pending ? 'Demande en cours…' : 'Prendre son service · Force Duty';
+    dutyHint.classList.toggle('is-hidden', !show);
+    dutyHint.textContent = available ? 'GTA V doit être au premier plan sur le PC.' : 'Force Duty indisponible dans cet état du jeu.';
+  }
+  dutyStart.addEventListener('click', () => {
+    if (!latestStatus?.forceDutyAvailable || dutyStart.disabled) return;
+    dutyRequestedUntil = Date.now() + 5000;
+    renderDutyAction();
+    document.dispatchEvent(new CustomEvent('terminal:command', { detail: { action: 'duty.start' } }));
+    setTimeout(renderDutyAction, 5000);
+  });
 
   const radioContext = dispatch.querySelector('.context-note');
   radioContext.querySelector('.eyebrow').textContent = 'Contexte radio';
@@ -569,6 +592,7 @@ async function startTablet() {
   });
   document.addEventListener('terminal:status', ({ detail }) => {
     latestStatus = detail;
+    renderDutyAction();
     const target = activeControlTarget();
     const nextTargetSnapshot = target ? JSON.stringify(target) : '';
     if (nextTargetSnapshot !== lastTargetSnapshot) {

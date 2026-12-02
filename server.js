@@ -22,7 +22,7 @@ const VALID_ACTIONS = new Set([
   'dispatch.code2', 'dispatch.code3', 'dispatch.k9', 'dispatch.swat', 'dispatch.air',
   'dispatch.panic', 'dispatch.openStopThePed', 'dispatch.openCompuLite',
   'dispatch.state', 'dispatch.ambulance', 'dispatch.fire', 'dispatch.spikes', 'dispatch.roadblock',
-  'vehicle.repair', 'vehicle.spawn', 'map.waypoint', 'callout.start',
+  'vehicle.repair', 'vehicle.spawn', 'map.waypoint', 'callout.start', 'duty.start',
   'control.inspect', 'control.plate', 'control.cuff', 'control.exit', 'control.release',
   'control.alcohol', 'control.drugs'
 ]);
@@ -144,7 +144,7 @@ function activeBridge() {
   const now = Date.now();
   for (const source of ['lspdfr', 'rage']) {
     const bridge = bridgeStates.get(source);
-    if (bridge && now - bridge.receivedAt < 2500) return bridge;
+    if (bridge && bridge.game.readyForCommands !== false && now - bridge.receivedAt < 2500) return bridge;
   }
   return null;
 }
@@ -153,11 +153,18 @@ function requiresLspdfr(action) {
   return action === 'callout.start' || action.startsWith('control.') || action.startsWith('dispatch.');
 }
 
+function forceDutyAvailable(bridge) {
+  if (bridge?.source !== 'rage' || bridge.game.forceDutyReady !== true || !bridge.game.gameSession) return false;
+  const lspdfr = bridgeStates.get('lspdfr')?.game;
+  return !(lspdfr?.gameSession === bridge.game.gameSession && lspdfr.onDuty);
+}
+
 function currentStatus(bridge = activeBridge()) {
   return {
     service: 'online',
     gameConnected: Boolean(bridge),
     bridgeSource: bridge?.source ?? null,
+    forceDutyAvailable: forceDutyAvailable(bridge),
     lastGameHeartbeat: bridge ? new Date(bridge.receivedAt).toISOString() : null,
     game: bridge?.game ?? null,
     map: readMapMetadata()
@@ -338,6 +345,12 @@ async function externalRequest(req, res) {
       if (!body || !VALID_ACTIONS.has(body.action)) return sendJson(res, 400, { error: 'unknown action' });
       const bridge = activeBridge();
       if (!bridge) return sendJson(res, 503, { error: 'game bridge not connected' });
+      if (body.action === 'duty.start') {
+        if (!forceDutyAvailable(bridge))
+          return sendJson(res, 409, { error: 'Force Duty indisponible dans cet état du jeu.' });
+        if (commandQueue.some(command => command.action === 'duty.start'))
+          return sendJson(res, 409, { error: 'Une prise de service est déjà demandée.' });
+      }
       if (body.action.startsWith('dispatch.') && (bridge.source !== 'lspdfr' || !bridge.game.lspdfrApiAvailable)) {
         return sendJson(res, 503, { error: 'Dispatch attend la prise de service LSPDFR.' });
       }
@@ -390,9 +403,10 @@ async function externalRequest(req, res) {
       const command = {
         id: crypto.randomUUID(),
         action: body.action,
-        payload: body.payload || {},
+        payload: body.action === 'duty.start' ? {} : body.payload || {},
         requestedAt: new Date().toISOString()
       };
+      if (body.action === 'duty.start') command.gameSession = bridge.game.gameSession;
       commandQueue.push(command);
       log('Command queued: ' + command.action);
       return sendJson(res, 202, { queued: true, id: command.id });
@@ -424,12 +438,16 @@ async function bridgeRequest(req, res) {
   if (source !== 'rage' && source !== 'lspdfr') return sendJson(res, 400, { error: 'unknown bridge source' });
   if (req.method === 'GET' && url.pathname === '/poll') {
     for (let i = commandQueue.length - 1; i >= 0; i--) {
-      if (requiresLspdfr(commandQueue[i].action) && Date.now() - Date.parse(commandQueue[i].requestedAt) >= 3000) {
+      if ((requiresLspdfr(commandQueue[i].action) || commandQueue[i].action === 'duty.start') &&
+          Date.now() - Date.parse(commandQueue[i].requestedAt) >= 3000) {
         commandQueue.splice(i, 1);
       }
     }
-    const index = activeBridge()?.source === source
-      ? commandQueue.findIndex(command => !requiresLspdfr(command.action) || source === 'lspdfr') : -1;
+    const bridge = activeBridge();
+    const index = bridge?.source === source
+      ? commandQueue.findIndex(command => command.action === 'duty.start'
+        ? command.gameSession === bridge.game.gameSession && forceDutyAvailable(bridge)
+        : !requiresLspdfr(command.action) || source === 'lspdfr') : -1;
     const command = index >= 0 ? commandQueue.splice(index, 1)[0] : null;
     return sendJson(res, 200, { command });
   }

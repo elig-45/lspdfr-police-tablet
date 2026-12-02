@@ -41,6 +41,7 @@ namespace LSPDFRMobileCommandBridge
         internal static void ConfigureGameplay(string path) { gamePath = path; }
 #else
         private const string BridgeBase = "http://127.0.0.1:8788";
+        private static readonly string GameSession = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
 #if LSPDFR_PLUGIN
         private const string BridgeSource = "lspdfr";
 #else
@@ -166,9 +167,9 @@ namespace LSPDFRMobileCommandBridge
                         if (root != null && root.TryGetValue("command", out command) && command is Dictionary<string, object>)
                             Commands.Enqueue((Dictionary<string, object>)command);
 
-                        string state = Interlocked.Exchange(ref latestState, null);
-                        if (dutyReady && !String.IsNullOrEmpty(state)) Http("POST", "/state", state, 800);
                     }
+                    string state = Interlocked.Exchange(ref latestState, null);
+                    if (!String.IsNullOrEmpty(state)) Http("POST", "/state", state, 800);
                     string result;
                     while (Results.TryDequeue(out result)) Http("POST", "/result", result, 800);
                 }
@@ -228,7 +229,7 @@ namespace LSPDFRMobileCommandBridge
 #if LSPDFR_PLUGIN
                     RefreshDutyReady();
 #endif
-                    if (dutyReady && DateTime.UtcNow >= nextState)
+                    if (DateTime.UtcNow >= nextState)
                     {
                         latestState = CaptureSnapshot(serializer);
                         nextState = DateTime.UtcNow.AddMilliseconds(450);
@@ -245,6 +246,10 @@ namespace LSPDFRMobileCommandBridge
         private static string CaptureSnapshot(JavaScriptSerializer serializer)
         {
 #if LSPDFR_PLUGIN
+            if (!dutyReady)
+                return serializer.Serialize(new Dictionary<string, object> {
+                    { "gameSession", GameSession }, { "readyForCommands", false }, { "onDuty", onDuty }
+                });
             var candidate = DevelopmentReload.Candidate;
             if (!System.Object.ReferenceEquals(lastCandidate, candidate))
             {
@@ -276,7 +281,9 @@ namespace LSPDFRMobileCommandBridge
                 }
             }
 #endif
-            return serializer.Serialize(CaptureGameState());
+            var embedded = CaptureGameState();
+            embedded["gameSession"] = GameSession;
+            return serializer.Serialize(embedded);
         }
 
 #if LSPDFR_PLUGIN
@@ -286,6 +293,7 @@ namespace LSPDFRMobileCommandBridge
             if (state == null || !state.ContainsKey("player") || !state.ContainsKey("lspdfrApiAvailable"))
                 throw new InvalidOperationException("The module did not return a game snapshot.");
             state["developmentRevision"] = logic.Revision;
+            state["gameSession"] = GameSession;
             return serializer.Serialize(state);
         }
 #endif
@@ -347,6 +355,9 @@ namespace LSPDFRMobileCommandBridge
             }
 
             state["player"] = PositionRecord(player, agency);
+#if !LSPDFR_PLUGIN
+            state["forceDutyReady"] = CanRequestForceDuty(player);
+#endif
             Vehicle currentVehicle = null;
             try { currentVehicle = player.CurrentVehicle; } catch { }
             state["vehicle"] = currentVehicle != null && currentVehicle.Exists()
@@ -691,6 +702,14 @@ namespace LSPDFRMobileCommandBridge
 #endif
                     case "dispatch.openStopThePed": OpenStopThePed(); message = "Touche d’ouverture Stop The Ped transmise; ouverture non vérifiée."; break;
                     case "dispatch.openCompuLite": OpenCompuLite(); message = "Touche d’ouverture CompuLite transmise; ouverture non vérifiée."; break;
+#if !LSPDFR_PLUGIN
+                    case "duty.start":
+                        if (!String.Equals(GameSession, GetString(command, "gameSession"), StringComparison.Ordinal))
+                            throw new InvalidOperationException("La session GTA a changé.");
+                        RequestForceDuty();
+                        message = "Force Duty envoyé à RAGE Plugin Hook. En attente de la confirmation LSPDFR.";
+                        break;
+#endif
                     case "vehicle.repair": RepairPlayerVehicle(); message = "Véhicule réparé et nettoyé."; break;
                     case "vehicle.spawn":
                         SpawnVehicle(payload);
@@ -806,6 +825,51 @@ namespace LSPDFRMobileCommandBridge
             }
             throw new InvalidOperationException("CompuLite n’est pas chargé et aucune API publique d’ouverture n’est disponible.");
         }
+
+#if !LSPDFR_PLUGIN
+        private static DateTime nextDutyRequest;
+
+        private static bool CanRequestForceDuty(Ped player)
+        {
+            return player != null && player.Exists() && !player.IsDead && Game.LocalPlayer.HasControl
+                && !Game.IsLoading && !Game.IsPaused && Game.IsScreenFadedIn && !Game.Console.IsOpen;
+        }
+
+        private static void RequestForceDuty()
+        {
+            if (DateTime.UtcNow < nextDutyRequest)
+                throw new InvalidOperationException("Une prise de service vient d’être demandée.");
+            Ped player = Game.LocalPlayer == null ? null : Game.LocalPlayer.Character;
+            if (!CanRequestForceDuty(player))
+                throw new InvalidOperationException("Reprends le contrôle du personnage et ferme la console RPH.");
+            string ini = Path.Combine(gamePath ?? String.Empty, "RagePluginHook.ini");
+            string consoleKey = ReadIni(ini, "Variables", "ConsoleKey", "F4");
+            if (!KeyInput.TapForForegroundGame(consoleKey, "None"))
+                throw new InvalidOperationException("Place GTA V au premier plan pour exécuter Force Duty.");
+            nextDutyRequest = DateTime.UtcNow.AddSeconds(5);
+            DateTime deadline = DateTime.UtcNow.AddSeconds(1);
+            while (!Game.Console.IsOpen && DateTime.UtcNow < deadline) GameFiber.Sleep(40);
+            if (!Game.Console.IsOpen)
+                throw new InvalidOperationException("La console RAGE Plugin Hook ne s’est pas ouverte.");
+            try
+            {
+                SendConsoleKey("A", "LeftControl");
+                SendConsoleKey("Backspace");
+                foreach (char letter in "ForceDuty") SendConsoleKey(letter.ToString());
+                SendConsoleKey("Enter");
+            }
+            finally
+            {
+                if (Game.Console.IsOpen) KeyInput.TapForForegroundGame(consoleKey, "None");
+            }
+        }
+
+        private static void SendConsoleKey(string key, string modifier = "None")
+        {
+            if (!Game.Console.IsOpen || !KeyInput.TapForForegroundGame(key, modifier))
+                throw new InvalidOperationException("La saisie de Force Duty a été interrompue.");
+        }
+#endif
 
         private static bool LoadedAssembly(string name)
         {
