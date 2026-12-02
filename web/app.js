@@ -43,6 +43,10 @@
     markers: new Map(),
     callouts: { revision: null, rows: [], selected: null, loading: false, error: '', sending: false },
     filters: { player: true, vehicle: true, cops: true, backups: true, suspects: true, targets: true },
+    spawnPending: false,
+    spawnRequestId: null,
+    spawnCooldownUntil: 0,
+    spawnCooldownTimer: null,
     toastTimer: null
   };
 
@@ -77,7 +81,11 @@
     const response = await fetch(path, config);
     let result = {};
     try { result = await response.json(); } catch (_) {}
-    if (!response.ok) throw new Error(result.error || ('Erreur HTTP ' + response.status));
+    if (!response.ok) {
+      const error = new Error(result.error || ('Erreur HTTP ' + response.status));
+      error.retryAfterMs = Number(result.retryAfterMs) || 0;
+      throw error;
+    }
     return result;
   }
 
@@ -107,10 +115,18 @@
         if (document.body.classList.contains('tablet-shell')) {
           document.dispatchEvent(new CustomEvent('terminal:result', { detail: packet.data }));
         }
-        if (packet.data.ok && packet.data.action === 'vehicle.spawn' && packet.data.vehicleId) {
-          state.recentIds = [packet.data.vehicleId, ...state.recentIds.filter(id => id !== packet.data.vehicleId)].slice(0, 20);
-          localStorage.setItem('sa-mobile-command-recent', JSON.stringify(state.recentIds));
-          if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+        if (packet.data.action === 'vehicle.spawn') {
+          if (packet.data.ok && packet.data.vehicleId) {
+            state.recentIds = [packet.data.vehicleId, ...state.recentIds.filter(id => id !== packet.data.vehicleId)].slice(0, 20);
+            localStorage.setItem('sa-mobile-command-recent', JSON.stringify(state.recentIds));
+            if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+          }
+          if (!state.spawnRequestId || state.spawnRequestId === packet.data.id) {
+            state.spawnPending = false;
+            state.spawnRequestId = null;
+          }
+          if (packet.data.ok) extendSpawnCooldown(spawnCooldownMs());
+          updateVehicleSpawnAvailability();
         }
         if (!tablet || (packet.data.action !== 'duty.start' && (packet.data.action !== 'map.waypoint' || !packet.data.ok))) {
           showToast(packet.data.ok ? (packet.data.message || 'Commande exécutée.') : (packet.data.error || 'La commande a échoué.'), !packet.data.ok);
@@ -169,8 +185,8 @@
           ? 'Poursuite et Ultimate Backup requis' : 'Adaptateur LSPDFR en attente'
         : '';
     });
-    el('spawn-selected').disabled = !connected || !state.selectedVehicle || state.selectedVehicle.spawnable === false;
     el('garage-manual-spawn').disabled = !connected || !game.manualVehicleSpawn;
+    updateVehicleSpawnAvailability();
     const position = game.player;
     el('map-unit-coords').textContent = position && Number.isFinite(position.x) ? ('X ' + Number(position.x).toFixed(1) + ' · Y ' + Number(position.y).toFixed(1)) : 'Position indisponible';
     const entities = Array.isArray(game.entities) ? game.entities : [];
@@ -330,7 +346,7 @@
       if (!tablet || !['map.waypoint', 'duty.start'].includes(action)) showToast('Commande envoyée au jeu.');
       return result;
     } catch (error) {
-      reportError(error.message);
+      reportError(error.message, error);
     }
   }
 
@@ -583,34 +599,21 @@
     for (const vehicle of filtered) {
       const card = document.createElement('article');
       card.className = 'vehicle-card' + (state.selectedVehicle && state.selectedVehicle.id === vehicle.id ? ' is-selected' : '');
-      card.tabIndex = 0;
+      card.dataset.vehicleId = vehicle.id;
+      card.dataset.spawnable = String(vehicle.spawnable !== false);
       const photoUrl = vehicle.photoAvailable ? vehicle.photoUrl : '';
-      const photoStatus = vehicle.visual?.state === 'candidate' ? 'Photo à valider' : 'Photo manquante';
       const photo = photoUrl
-        ? '<img class="is-photo" src="' + escapeHtml(photoUrl) + '" alt="" loading="lazy">'
-        : '<div class="photo-missing"><small>' + photoStatus + '</small></div>';
-      const tags = [...new Set([...(vehicle.units || []), ...(vehicle.categories || []).map(category => CATEGORY_LABELS[category] || category)])]
-        .map(label => '<span class="vehicle-tag">' + escapeHtml(label) + '</span>').join('');
-      const availability = vehicle.spawnable === false
-        ? '<span class="vehicle-state is-unavailable">DLC non chargé</span>'
-        : vehicle.isDlc ? '<span class="vehicle-state">DLC chargé</span>' : '';
+        ? '<img class="is-photo" src="' + escapeHtml(photoUrl) + '" alt="Photo du ' + escapeHtml(vehicle.name || vehicle.model) + '" loading="lazy">'
+        : '<div class="photo-missing"><small>Photo indisponible</small></div>';
+      const spawnName = vehicle.name || vehicle.model;
       card.innerHTML =
-        '<div class="vehicle-photo">' + photo +
-          (vehicle.agencyShortName ? '<span class="vehicle-agency-tag">' + escapeHtml(vehicle.agencyShortName) + '</span>' : '') +
-          availability +
-          '<button class="vehicle-fav' + (isFavorite(vehicle) ? ' is-favorite' : '') + '" aria-label="Favori" title="Favori">' + (isFavorite(vehicle) ? '★' : '☆') + '</button>' +
-        '</div><div class="vehicle-info"><h3>' + escapeHtml(vehicle.name || vehicle.model) + '</h3><span class="spawn-id">' + escapeHtml(vehicle.spawnId) + '</span>' +
-        (vehicle.packName ? '<span class="vehicle-pack">' + escapeHtml(vehicle.packName) + '</span>' : '') + '<div class="vehicle-tags">' + tags + '</div></div>';
+        '<button type="button" class="vehicle-spawn" aria-label="Faire apparaître ' + escapeHtml(spawnName) + ' · ' + escapeHtml(vehicle.spawnId) + '">' +
+        '<div class="vehicle-photo">' + photo + '</div><div class="vehicle-info"><h3>' + escapeHtml(spawnName) + '</h3></div></button>' +
+        '<button class="vehicle-fav' + (isFavorite(vehicle) ? ' is-favorite' : '') + '" aria-label="' +
+        (isFavorite(vehicle) ? 'Retirer des favoris' : 'Ajouter aux favoris') + '" title="' +
+        (isFavorite(vehicle) ? 'Retirer des favoris' : 'Ajouter aux favoris') + '">' + (isFavorite(vehicle) ? '★' : '☆') + '</button>';
 
-      card.addEventListener('click', event => {
-        if (event.target.closest('.vehicle-fav')) return;
-        selectVehicle(vehicle);
-      });
-      card.addEventListener('keydown', event => {
-        if (event.target !== card || !['Enter', ' '].includes(event.key)) return;
-        event.preventDefault();
-        selectVehicle(vehicle);
-      });
+      card.querySelector('.vehicle-spawn').addEventListener('click', () => activateVehicle(vehicle));
       card.querySelector('.vehicle-fav').addEventListener('click', event => {
         event.stopPropagation();
         if (isFavorite(vehicle)) matchingIds(vehicle).forEach(id => state.favorites.delete(id));
@@ -618,12 +621,17 @@
         localStorage.setItem('sa-mobile-command-favorites', JSON.stringify(Array.from(state.favorites)));
         renderVehicleList(vehicles);
       });
+      const image = card.querySelector('.vehicle-photo img');
+      if (image) image.addEventListener('error', () => {
+        card.querySelector('.vehicle-photo').innerHTML = '<div class="photo-missing"><small>Photo indisponible</small></div>';
+      }, { once: true });
       target.appendChild(card);
     }
     if (state.selectedVehicle && !filtered.some(item => item.id === state.selectedVehicle.id)) {
       state.selectedVehicle = null;
       updateSelectedVehicleControls();
     }
+    updateVehicleSpawnAvailability();
   }
 
   function eligibleManualSpawn(vehicles) {
@@ -725,12 +733,100 @@
   function selectVehicle(vehicle) {
     state.selectedVehicle = vehicle;
     updateSelectedVehicleControls();
-    if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+    document.querySelectorAll('#vehicle-grid .vehicle-card').forEach(card => {
+      card.classList.toggle('is-selected', card.dataset.vehicleId === vehicle.id);
+    });
+  }
+
+  function activateVehicle(vehicle) {
+    if (vehicle.spawnable === false) {
+      showToast('Ce véhicule n’est pas chargé dans cette installation.', true);
+      return;
+    }
+    if (!state.selectedVehicle || state.selectedVehicle.id !== vehicle.id) selectVehicle(vehicle);
+    const selected = state.selectedVehicle || vehicle;
+    const livery = el('livery-select').value;
+    requestVehicleSpawn({
+      model: selected.spawnId,
+      vehicleId: selected.id,
+      mode: el('spawn-mode').value,
+      livery: livery === '' ? undefined : Number(livery),
+      extras: Array.from(document.querySelectorAll('[data-extra]:checked')).map(input => Number(input.value))
+    });
+  }
+
+  function spawnCooldownMs() {
+    const configured = Number(state.status?.game?.vehicleSpawnCooldownMs);
+    return Number.isFinite(configured) && configured >= 0 && configured <= 60000 ? configured : 3000;
+  }
+
+  function extendSpawnCooldown(durationMs) {
+    const duration = Math.max(0, Math.min(60000, Number(durationMs) || 0));
+    if (duration > 0) state.spawnCooldownUntil = Math.max(state.spawnCooldownUntil, Date.now() + duration);
+    if (state.spawnCooldownTimer) clearTimeout(state.spawnCooldownTimer);
+    state.spawnCooldownTimer = null;
+    updateVehicleSpawnAvailability();
+  }
+
+  function updateVehicleSpawnAvailability() {
+    if (!el('vehicle-grid')) return;
+    const connected = !!state.status?.gameConnected;
+    const remaining = Math.max(0, state.spawnCooldownUntil - Date.now());
+    const blocked = state.spawnPending || remaining > 0;
+    document.querySelectorAll('#vehicle-grid .vehicle-card').forEach(card => {
+      const unavailable = card.dataset.spawnable === 'false';
+      const disabled = !connected || blocked || unavailable;
+      card.classList.toggle('is-spawn-blocked', disabled);
+      const spawnButton = card.querySelector('.vehicle-spawn');
+      if (spawnButton) {
+        spawnButton.setAttribute('aria-disabled', String(disabled));
+        spawnButton.title = unavailable ? 'Véhicule non chargé dans cette installation'
+        : !connected ? 'GTA V hors ligne'
+          : state.spawnPending ? 'Spawn en cours…'
+            : remaining > 0 ? 'Prochain spawn dans ' + Math.ceil(remaining / 1000) + ' s' : '';
+      }
+    });
+    const game = state.status?.game || {};
+    const manual = el('garage-manual-spawn');
+    if (manual) manual.disabled = !connected || !game.manualVehicleSpawn || blocked;
+    if (remaining > 0 && !state.spawnCooldownTimer) {
+      state.spawnCooldownTimer = setTimeout(() => {
+        state.spawnCooldownTimer = null;
+        state.spawnCooldownUntil = 0;
+        updateVehicleSpawnAvailability();
+      }, remaining + 20);
+    }
+  }
+
+  async function requestVehicleSpawn(payload) {
+    const remaining = Math.max(0, state.spawnCooldownUntil - Date.now());
+    if (state.spawnPending) {
+      showToast('Un spawn est déjà en cours.', true);
+      return;
+    }
+    if (remaining > 0) {
+      showToast('Attends encore ' + Math.ceil(remaining / 1000) + ' s avant le prochain spawn.', true);
+      return;
+    }
+    state.spawnPending = true;
+    state.spawnRequestId = null;
+    updateVehicleSpawnAvailability();
+    const result = await sendCommand('vehicle.spawn', payload, (message, error) => {
+      if (error?.retryAfterMs) extendSpawnCooldown(error.retryAfterMs);
+      showToast(message, true);
+    });
+    if (result?.queued) {
+      if (state.spawnPending) state.spawnRequestId = result.id;
+      extendSpawnCooldown(spawnCooldownMs());
+    } else {
+      state.spawnPending = false;
+      state.spawnRequestId = null;
+      updateVehicleSpawnAvailability();
+    }
   }
 
   function updateSelectedVehicleControls() {
     const vehicle = state.selectedVehicle;
-    el('spawn-selected').disabled = !(vehicle && vehicle.spawnable !== false && state.status && state.status.gameConnected);
     const select = el('livery-select');
     select.replaceChildren();
     if (!vehicle) {
@@ -1177,7 +1273,7 @@
     });
     el('garage-manual-spawn').addEventListener('click', () => {
       const model = eligibleManualSpawn(state.catalog?.vehicles || []);
-      if (model) sendCommand('vehicle.spawn', { model, manual: true, mode: el('spawn-mode').value });
+      if (model) requestVehicleSpawn({ model, manual: true, mode: el('spawn-mode').value });
     });
     el('garage-review-open').addEventListener('click', () => {
       el('garage-review').showModal();
@@ -1189,18 +1285,6 @@
     el('collection-filter').addEventListener('change', event => {
       state.collection = event.target.value;
       if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
-    });
-    el('spawn-selected').addEventListener('click', () => {
-      const vehicle = state.selectedVehicle;
-      if (!vehicle) return;
-      const livery = el('livery-select').value;
-      sendCommand('vehicle.spawn', {
-        model: vehicle.spawnId,
-        vehicleId: vehicle.id,
-        mode: el('spawn-mode').value,
-        livery: livery === '' ? undefined : Number(livery),
-        extras: Array.from(document.querySelectorAll('[data-extra]:checked')).map(input => Number(input.value))
-      });
     });
     el('refresh-catalog').addEventListener('click', () => refreshCatalog().catch(error => showToast(error.message, true)));
 

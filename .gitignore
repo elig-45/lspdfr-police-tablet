@@ -9,6 +9,7 @@ data/previews/
 data/map/source/
 .env
 .env.*
+!**/.env.example
 config.json
 *.dll
 *.pdb

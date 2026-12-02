@@ -149,7 +149,6 @@
 .tablet-shell .subject-actions { border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
 .tablet-shell .subject-actions h2 { margin: 0; padding: 10px; background: var(--panel-raised); border-bottom: 1px solid var(--line); }
 .tablet-shell .garage-options { padding: 8px; border-top: 1px solid var(--line); background: var(--panel-raised); }
-.tablet-shell #spawn-selected { min-height: 44px; }
 .tablet-shell .map-sidebar { border-color: var(--line-bright); }
 .tablet-shell .callout-toolbar { background: var(--panel-raised); }
 /* Institutional tablet palette. The original terminal uses its own theme. */
@@ -389,7 +388,7 @@
 .tablet-shell .vehicle-grid { grid-auto-rows: max-content; }
 .tablet-shell .vehicle-card.is-selected { box-shadow: none; outline: 1px solid var(--brass); }
 .tablet-shell .vehicle-agency-tag { background: #243b4d; color: #fff; border: 0; }
-.tablet-shell .vehicle-fav { border-radius: 4px; background: #fff; color: #46596a; }
+.tablet-shell .vehicle-fav { width: 44px; min-height: 44px; border-radius: 4px; background: transparent; color: var(--muted); }
 .tablet-shell .vehicle-fav.is-favorite { color: #775114; }
 .tablet-shell .map-missing { background: #fff; color: var(--text); box-shadow: none; }
 .tablet-shell .map-live-pill { color: #fff; }
@@ -429,10 +428,8 @@
   .tablet-shell .garage-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
   .tablet-shell .garage-options label { min-width: 0; }
   .tablet-shell .garage-options > label:has(#extras-status) { grid-column: 1 / -1; }
-  .tablet-shell .garage-options #spawn-selected { grid-column: 1 / -1; width: 100%; margin: 0; }
   .tablet-shell #extras-status { padding: 0; white-space: normal; overflow-wrap: anywhere; }
   .tablet-shell #extras-status .extra-toggle { min-height: 44px; }
-  .tablet-shell .vehicle-fav { min-width: 44px; min-height: 44px; }
   .tablet-shell .callout-scroll { max-height: clamp(160px, 52dvh, 500px); }
 }
 

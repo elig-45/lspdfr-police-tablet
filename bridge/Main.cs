@@ -36,9 +36,16 @@ namespace LSPDFRMobileCommandBridge
         private static DateTime nextUltimateBackupLookup = DateTime.MinValue;
         private static readonly List<Ped> cachedUltimateBackupPeds = new List<Ped>();
         private static DateTime nextUltimateBackupWorldScan = DateTime.MinValue;
+        private static int vehicleSpawnCooldownMs = 3000;
+        private static DateTime nextVehicleSpawnAtUtc = DateTime.MinValue;
 
 #if RELOADABLE_MODULE
-        internal static void ConfigureGameplay(string path) { gamePath = path; }
+        internal static void ConfigureGameplay(string path)
+        {
+            gamePath = path;
+            string root = String.IsNullOrWhiteSpace(path) ? AppDomain.CurrentDomain.BaseDirectory : path;
+            LoadVehicleSpawnCooldown(Path.Combine(root, "plugins", ".env"));
+        }
 #else
         private static readonly string GameSession = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
 #if LSPDFR_PLUGIN
@@ -204,6 +211,7 @@ namespace LSPDFRMobileCommandBridge
                 catch { }
                 if (String.IsNullOrWhiteSpace(gamePath)) gamePath = AppDomain.CurrentDomain.BaseDirectory;
             }
+            LoadVehicleSpawnCooldown(Path.Combine(gamePath, "plugins", ".env"));
             try
             {
                 Directory.CreateDirectory(directory);
@@ -348,6 +356,7 @@ namespace LSPDFRMobileCommandBridge
             state["developmentRevision"] = logic.Revision;
             state["gameSession"] = GameSession;
             state["manualVehicleSpawn"] = true;
+            state["vehicleSpawnCooldownMs"] = vehicleSpawnCooldownMs;
             state["trafficControl"] = true;
             state["stopThePedAvailable"] = TrafficControl.StopThePedAvailable;
             state["controlTarget"] = TrafficControl.Snapshot();
@@ -371,7 +380,12 @@ namespace LSPDFRMobileCommandBridge
 #if LSPDFR_PLUGIN
                 if (activeLogic != null)
                 {
-                    Results.Enqueue(activeLogic.Execute(command));
+                    bool vehicleSpawn = GetString(command, "action") == "vehicle.spawn";
+                    if (vehicleSpawn) EnsureVehicleSpawnCooldown();
+                    string result = activeLogic.Execute(command);
+                    if (vehicleSpawn && CommandSucceeded(result))
+                        nextVehicleSpawnAtUtc = DateTime.UtcNow.AddMilliseconds(vehicleSpawnCooldownMs);
+                    Results.Enqueue(result);
                     return;
                 }
 #endif
@@ -383,13 +397,55 @@ namespace LSPDFRMobileCommandBridge
                     false, null, ex.Message, null));
             }
         }
+
+        private static bool CommandSucceeded(string serializedResult)
+        {
+            try
+            {
+                Dictionary<string, object> result = Deserialize(serializedResult);
+                object ok;
+                return result != null && result.TryGetValue("ok", out ok) && System.Object.Equals(ok, true);
+            }
+            catch { return false; }
+        }
 #endif
+
+        private static void LoadVehicleSpawnCooldown(string envFile)
+        {
+            string value = Environment.GetEnvironmentVariable("LSPDFR_TABLET_SPAWN_COOLDOWN_MS");
+            if (String.IsNullOrWhiteSpace(value) && File.Exists(envFile))
+            {
+                try
+                {
+                    foreach (string line in File.ReadAllLines(envFile))
+                    {
+                        string trimmed = line.Trim();
+                        if (trimmed.Length == 0 || trimmed.StartsWith("#", StringComparison.Ordinal)) continue;
+                        if (trimmed.StartsWith("export ", StringComparison.OrdinalIgnoreCase)) trimmed = trimmed.Substring(7).TrimStart();
+                        int separator = trimmed.IndexOf('=');
+                        if (separator <= 0 || !String.Equals(trimmed.Substring(0, separator).Trim(), "LSPDFR_TABLET_SPAWN_COOLDOWN_MS", StringComparison.OrdinalIgnoreCase)) continue;
+                        value = trimmed.Substring(separator + 1).Trim().Trim('"', '\'');
+                        break;
+                    }
+                }
+                catch (Exception ex) { Log("Could not read plugin .env settings: " + ex.Message); }
+            }
+            if (!String.IsNullOrWhiteSpace(value))
+            {
+                int parsed;
+                if (Int32.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed) && parsed >= 0 && parsed <= 60000)
+                    vehicleSpawnCooldownMs = parsed;
+                else Log("LSPDFR_TABLET_SPAWN_COOLDOWN_MS must be between 0 and 60000; using 3000 ms.");
+            }
+            Log("Vehicle spawn cooldown: " + vehicleSpawnCooldownMs.ToString(CultureInfo.InvariantCulture) + " ms.");
+        }
 
         internal static Dictionary<string, object> CaptureGameState()
         {
             Dictionary<string, object> state = new Dictionary<string, object>();
             state["pluginLoaded"] = true;
             state["manualVehicleSpawn"] = true;
+            state["vehicleSpawnCooldownMs"] = vehicleSpawnCooldownMs;
             state["lspdfrApiAvailable"] = LspdfrApi() != null;
 #if LSPDFR_PLUGIN
             state["registeredCallouts"] = CalloutCatalog.Snapshot();
@@ -779,7 +835,9 @@ namespace LSPDFRMobileCommandBridge
 #endif
                     case "vehicle.repair": RepairPlayerVehicle(); message = "Véhicule réparé et nettoyé."; break;
                     case "vehicle.spawn":
+                        EnsureVehicleSpawnCooldown();
                         SpawnVehicle(payload);
+                        nextVehicleSpawnAtUtc = DateTime.UtcNow.AddMilliseconds(vehicleSpawnCooldownMs);
                         message = "Véhicule créé : " + GetString(payload, "model");
                         break;
                     case "map.waypoint": SetWaypoint(payload); message = "Waypoint défini dans GTA V."; break;
@@ -1023,6 +1081,14 @@ namespace LSPDFRMobileCommandBridge
                 }
             }
             if (String.Equals(GetString(payload, "mode"), "driver", StringComparison.OrdinalIgnoreCase)) player.WarpIntoVehicle(vehicle, -1);
+        }
+
+        private static void EnsureVehicleSpawnCooldown()
+        {
+            if (vehicleSpawnCooldownMs <= 0) return;
+            double remaining = (nextVehicleSpawnAtUtc - DateTime.UtcNow).TotalMilliseconds;
+            if (remaining <= 0) return;
+            throw new InvalidOperationException("Attends encore " + Math.Ceiling(remaining / 1000d).ToString(CultureInfo.InvariantCulture) + " s avant le prochain spawn.");
         }
 
         private static void SetWaypoint(Dictionary<string, object> payload)

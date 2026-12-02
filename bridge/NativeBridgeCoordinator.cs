@@ -19,6 +19,7 @@ namespace LSPDFRMobileCommandBridge
         private readonly Dictionary<string, BridgeSnapshot> bridges = new Dictionary<string, BridgeSnapshot>(StringComparer.Ordinal);
         private readonly List<Dictionary<string, object>> commands = new List<Dictionary<string, object>>();
         private readonly List<Dictionary<string, object>> recentResults = new List<Dictionary<string, object>>();
+        private DateTime nextVehicleSpawnAllowedAtUtc = DateTime.MinValue;
         private readonly JavaScriptSerializer serializer = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
         private readonly NativeTabletHttpServer webServer;
         private readonly string gameRoot;
@@ -135,11 +136,23 @@ namespace LSPDFRMobileCommandBridge
             lock (commandLock) return commands.Any(command => GetString(command, "action") == action);
         }
 
-        internal bool TryEnqueue(Dictionary<string, object> command, bool rejectDuplicateAction, bool coalesceWaypoints)
+        internal bool TryEnqueue(Dictionary<string, object> command, bool rejectDuplicateAction, bool coalesceWaypoints, out int spawnRetryMs)
         {
             string action = GetString(command, "action");
+            spawnRetryMs = 0;
+            int spawnCooldownMs = action == "vehicle.spawn" ? ConfiguredVehicleSpawnCooldownMs() : 0;
             lock (commandLock)
             {
+                if (action == "vehicle.spawn" && spawnCooldownMs > 0)
+                {
+                    double remaining = (nextVehicleSpawnAllowedAtUtc - DateTime.UtcNow).TotalMilliseconds;
+                    if (remaining > 0)
+                    {
+                        spawnRetryMs = Math.Max(1, (int)Math.Ceiling(remaining));
+                        return false;
+                    }
+                    nextVehicleSpawnAllowedAtUtc = DateTime.UtcNow.AddMilliseconds(spawnCooldownMs);
+                }
                 if (rejectDuplicateAction && commands.Any(queued => GetString(queued, "action") == action)) return false;
                 if (coalesceWaypoints && action == "map.waypoint")
                     for (int i = commands.Count - 1; i >= 0; i--) if (GetString(commands[i], "action") == action) commands.RemoveAt(i);
@@ -147,6 +160,15 @@ namespace LSPDFRMobileCommandBridge
             }
             Log("Command queued: " + action);
             return true;
+        }
+
+        private int ConfiguredVehicleSpawnCooldownMs()
+        {
+            object value = GetValue(ActiveGame(), "vehicleSpawnCooldownMs");
+            int configured;
+            if (value != null && Int32.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out configured) && configured >= 0 && configured <= 60000) return configured;
+            return 3000;
         }
 
         private BridgeSnapshot ActiveBridge()
@@ -358,6 +380,7 @@ namespace LSPDFRMobileCommandBridge
         {
             while (!stopping)
             {
+                ExpireQueuedVehicleSpawns();
                 BridgeSnapshot active = ActiveBridge();
                 string source = active == null ? null : active.Source;
                 if (!String.Equals(source, publishedSource, StringComparison.Ordinal))
@@ -367,6 +390,29 @@ namespace LSPDFRMobileCommandBridge
                 }
                 Thread.Sleep(500);
             }
+        }
+
+        private void ExpireQueuedVehicleSpawns()
+        {
+            List<Dictionary<string, object>> expired = new List<Dictionary<string, object>>();
+            lock (commandLock)
+            {
+                for (int i = commands.Count - 1; i >= 0; i--)
+                {
+                    Dictionary<string, object> command = commands[i];
+                    if (GetString(command, "action") != "vehicle.spawn") continue;
+                    DateTime requested;
+                    if (!DateTime.TryParse(GetString(command, "requestedAt"), CultureInfo.InvariantCulture,
+                        DateTimeStyles.AdjustToUniversal, out requested) || (DateTime.UtcNow - requested.ToUniversalTime()).TotalSeconds < 10) continue;
+                    commands.RemoveAt(i);
+                    expired.Add(new Dictionary<string, object>
+                    {
+                        { "id", GetString(command, "id") }, { "action", "vehicle.spawn" }, { "ok", false },
+                        { "error", "Le spawn n’a pas été transmis au jeu à temps. Réessaie." }
+                    });
+                }
+            }
+            foreach (Dictionary<string, object> result in expired) RecordResult(result);
         }
 
         private static object GetValue(IDictionary<string, object> values, string key)

@@ -33,7 +33,7 @@ Gardez GTA sur votre écran principal et déportez les commandes de patrouille s
 | **Interventions** | Rechercher et filtrer les callouts enregistrés par pack et les demander via LSPDFR. |
 | **Contrôles & dossiers** | Consulter la fiche de la personne contrôlée, rechercher par nom ou plaque et retrouver les relevés conservés dans le navigateur. |
 | **Carte GPS** | Suivre sa position, afficher les commissariats, placer un waypoint et voir l'itinéraire GTA lorsqu'il est disponible. Fond natif ou routier communautaire local. |
-| **Garage** | Parcourir les véhicules par agence et pack DLC, rechercher les identifiants de spawn, consulter les visuels et demander le spawn des modèles disponibles. |
+| **Garage** | Parcourir les véhicules par agence et pack DLC, rechercher les identifiants de spawn, consulter les visuels et faire apparaître un modèle d’un seul toucher. Un délai anti-spam est réglable dans `Plugins/.env`. |
 | **Service** | Afficher l'agence active, utiliser Force Duty et adapter les commandes aux états de jeu pris en charge. |
 | **Raccourcis plugins** | Accéder à Stop The Ped et CompuLite via les touches configurées, faute d'API publique d'ouverture adaptée. |
 | **Bibliothèque de visuels** | Écussons d'agence fournis avec le projet ; vérification et import des photos de véhicules sur le PC hôte. |
