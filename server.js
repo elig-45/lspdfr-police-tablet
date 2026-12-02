@@ -11,6 +11,10 @@ const catalogScanner = require('./src/catalog');
 const { buildFleet, saveDecision } = require('./src/fleet');
 const { readStations } = require('./src/map-stations');
 const { assertOpenIVNotEditing, isOpenIVSafetyError } = require('./src/openiv-safety');
+const { listenWithFallback } = require('./src/runtime-ports');
+const { Pairing, pairingPage } = require('./src/managed-pairing');
+const { spawn } = require('child_process');
+const MANAGED = process.env.POLICE_TABLET_MANAGED === '1';
 
 const APP_NAME = 'LSPDFRMobileCommand';
 const APP_HOME = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), APP_NAME);
@@ -45,11 +49,18 @@ function loadConfig() {
   config.map.tilesRoot = path.join(DATA_DIR, 'map-tiles');
   config.map.metadataFile = path.join(DATA_DIR, 'map', 'map.json');
   fs.mkdirSync(path.dirname(config.map.metadataFile), { recursive: true });
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), 'utf8');
+  if (!MANAGED) saveConfig(config);
   return config;
 }
 
+function saveConfig(value) {
+  const temporary = CONFIG_FILE + '.' + process.pid + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(value, null, 2), 'utf8');
+  fs.renameSync(temporary, CONFIG_FILE);
+}
+
 const config = loadConfig();
+const pairing = MANAGED ? new Pairing(DATA_DIR) : null;
 const commandQueue = [];
 const clients = new Set();
 const lastCommandResults = [];
@@ -186,7 +197,7 @@ function readMapMetadata() {
   } catch (_) {
     return {
       available: false,
-      message: 'Carte absente. Génère les tuiles locales depuis les textures de GTA V avec npm run map:game.'
+      message: MANAGED ? 'Carte locale indisponible ou en préparation. Consulte le journal en cas de problème.' : 'Carte absente. Génère les tuiles locales depuis les textures de GTA V avec npm run map:game.'
     };
   }
 }
@@ -201,6 +212,46 @@ function broadcast(type, data) {
 function refreshCatalog() {
   catalogCache = buildFleet(catalogScanner.scanWithCachedDlc(config.gamePath || '', DATA_DIR), DATA_DIR);
   return catalogCache;
+}
+
+// Serialize the initial map extraction and DLC scan (shared RAGE CLI key cache).
+let resourcePreparation = Promise.resolve();
+let installedScan = null;
+function scanInstalledCatalog() {
+  if (!installedScan) {
+    installedScan = resourcePreparation.then(async () => {
+      await assertOpenIVNotEditing();
+      catalogCache = buildFleet(await catalogScanner.scanInstalled(config.gamePath || '', DATA_DIR), DATA_DIR);
+      return catalogCache;
+    }).finally(() => { installedScan = null; });
+  }
+  return installedScan;
+}
+
+function prepareManagedResources() {
+  if (!readMapMetadata().available) {
+    resourcePreparation = new Promise(resolve => {
+      log('Preparing the native map from the local game installation.');
+      const task = spawn(process.execPath, [path.join(PROJECT_DIR, 'tools', 'build-game-map.js')], {
+        cwd: PROJECT_DIR, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+      });
+      for (const stream of [task.stdout, task.stderr]) stream.on('data', data => log('Map: ' + String(data).trim().slice(0, 4000)));
+      task.on('error', error => { log('Map preparation failed: ' + error.message); resolve(); });
+      task.on('close', code => {
+        log('Map preparation exited with code ' + code);
+        broadcast('state', currentStatus());
+        resolve();
+      });
+    });
+  }
+  let cached = false;
+  try {
+    const inventory = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'dlc-inventory.json'), 'utf8'));
+    cached = Array.isArray(inventory.vehicles) && path.resolve(inventory.gamePath).toLowerCase() === path.resolve(config.gamePath).toLowerCase();
+  } catch (_) {}
+  if (!cached) scanInstalledCatalog().then(value => {
+    broadcast('catalog', { updatedAt: value.updatedAt, agencies: value.agencies.length, vehicles: value.vehicles.length });
+  }).catch(error => log('Initial DLC scan skipped: ' + error.message));
 }
 
 function safeSegment(value) {
@@ -292,6 +343,27 @@ async function externalRequest(req, res) {
     return sendJson(res, 200, { service: 'online', gameConnected: Boolean(activeBridge()) });
   }
 
+  if (pairing) {
+    if (req.method === 'GET' && pathname === '/pairing' && isLoopback(req.socket.remoteAddress)) {
+      const body = pairingPage(pairing.issue(config.uiPort));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });
+      return res.end(body);
+    }
+    if (req.method === 'GET' && pathname === '/pair') {
+      const cookie = pairing.redeem(url.searchParams.get('code'));
+      if (!cookie) return sendJson(res, 401, { error: 'Pairing code expired or invalid. Run PoliceTablet again.' });
+      res.writeHead(303, { Location: '/tablet/index.html', 'Set-Cookie': cookie, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+      return res.end();
+    }
+    if (!isLoopback(req.socket.remoteAddress) && !pairing.authorize(req.headers.cookie)) {
+      if (req.method === 'GET' && !pathname.startsWith('/api/')) {
+        res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end('Pair this device first: run PoliceTablet in the RAGE console on your game PC and scan the QR code.');
+      }
+      return sendJson(res, 401, { error: 'Device pairing required' });
+    }
+  }
+
   if (pathname.startsWith('/api/')) {
     if (req.method === 'POST' && !originMatchesHost(req)) return sendJson(res, 403, { error: 'origin rejected' });
     if (req.method === 'GET' && pathname === '/api/status') return sendJson(res, 200, currentStatus());
@@ -312,8 +384,7 @@ async function externalRequest(req, res) {
 
     if (req.method === 'POST' && pathname === '/api/catalog/refresh') {
       try {
-        await assertOpenIVNotEditing();
-        catalogCache = buildFleet(await catalogScanner.scanInstalled(config.gamePath || '', DATA_DIR), DATA_DIR);
+        await scanInstalledCatalog();
       } catch (error) {
         if (isOpenIVSafetyError(error)) {
           return sendJson(res, 409, { error: error.message, code: error.code });
@@ -479,6 +550,14 @@ async function bridgeRequest(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1');
   const source = req.headers['x-lspdfr-bridge-source'] || 'rage';
   if (source !== 'rage' && source !== 'lspdfr') return sendJson(res, 400, { error: 'unknown bridge source' });
+  if (req.method === 'GET' && url.pathname === '/health') return sendJson(res, 200, { service: 'online', managed: MANAGED });
+  if (req.method === 'GET' && url.pathname === '/pairing' && pairing)
+    return sendJson(res, 200, Object.assign(pairing.issue(config.uiPort), { connectedClients: clients.size }));
+  if (req.method === 'POST' && url.pathname === '/pairing/reset' && pairing) {
+    pairing.reset();
+    for (const client of clients) client.terminate();
+    return sendJson(res, 200, { reset: true });
+  }
   if (req.method === 'GET' && url.pathname === '/poll') {
     for (let i = commandQueue.length - 1; i >= 0; i--) {
       if ((requiresLspdfr(commandQueue[i].action) || ['duty.start', 'map.waypoint'].includes(commandQueue[i].action)) &&
@@ -553,7 +632,8 @@ const bridgeServer = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 16 * 1024 });
 externalServer.on('upgrade', (req, socket, head) => {
-  if (req.url !== '/ws' || !isPrivateLan(req.socket.remoteAddress) || !acceptsLocalHost(req) || !originMatchesHost(req)) {
+  if (req.url !== '/ws' || !isPrivateLan(req.socket.remoteAddress) || !acceptsLocalHost(req) || !originMatchesHost(req) ||
+      (pairing && !isLoopback(req.socket.remoteAddress) && !pairing.authorize(req.headers.cookie))) {
     socket.destroy();
     return;
   }
@@ -568,11 +648,7 @@ wss.on('connection', client => {
   client.send(JSON.stringify({ type: 'snapshot', data: currentStatus(), at: Date.now() }));
 });
 
-bridgeServer.listen(config.bridgePort, '127.0.0.1', () => {
-  log('Game bridge listening on 127.0.0.1:' + config.bridgePort);
-});
-
-externalServer.listen(config.uiPort, '0.0.0.0', () => {
+function reportWebListener() {
   const addresses = [];
 for (const [interfaceName, entries] of Object.entries(os.networkInterfaces())) {
   if (/virtualbox|vEthernet|wsl|hyper-v|tap-windows|bluetooth|loopback/i.test(interfaceName)) continue;
@@ -586,7 +662,25 @@ for (const [interfaceName, entries] of Object.entries(os.networkInterfaces())) {
   for (const address of addresses) log('Tablet URL: http://' + address + ':' + config.uiPort);
   log('Game path: ' + (config.gamePath || 'not configured; set GTA_ROOT or edit config.json'));
   log('Bridge key file: ' + CONFIG_FILE);
-});
+}
+
+if (MANAGED) {
+  (async () => {
+    // Publish the actual ports only after both listeners are ready.
+    config.bridgePort = await listenWithFallback(bridgeServer, config.bridgePort, '127.0.0.1');
+    config.uiPort = await listenWithFallback(externalServer, config.uiPort, '0.0.0.0', [config.bridgePort]);
+    saveConfig(config);
+    log('Game bridge listening on 127.0.0.1:' + config.bridgePort);
+    reportWebListener();
+    log('Pairing page (host only): http://127.0.0.1:' + config.uiPort + '/pairing');
+    prepareManagedResources();
+  })().catch(error => { log('Managed server startup failed: ' + error.message); process.exit(1); });
+} else {
+  bridgeServer.listen(config.bridgePort, '127.0.0.1', () => {
+    log('Game bridge listening on 127.0.0.1:' + config.bridgePort);
+  });
+  externalServer.listen(config.uiPort, '0.0.0.0', reportWebListener);
+}
 
 const heartbeat = setInterval(() => {
   const bridge = activeBridge();

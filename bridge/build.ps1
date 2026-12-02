@@ -57,8 +57,8 @@ $lspdfrEntryPoint = Join-Path $PSScriptRoot 'LspdfrEntryPoint.cs'
 $calloutCatalog = Join-Path $PSScriptRoot 'CalloutCatalog.cs'
 $trafficControl = Join-Path $PSScriptRoot 'TrafficControl.cs'
 if (-not $DevLogicOnly) {
-  $hostInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs')
-  & $csc /nologo /target:library /optimize+ /debug- /out:$output $referenceArgs $hostInputs
+  $hostInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs') + (Join-Path $PSScriptRoot 'ManagedRuntime.cs') + (Join-Path $PSScriptRoot 'PairingPanel.cs')
+  & $csc /nologo /target:library /optimize+ /debug- /out:$output $referenceArgs /reference:System.Drawing.dll $hostInputs
   if ($LASTEXITCODE -ne 0) { throw "Bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $output"
   $reloadHost = Join-Path $PSScriptRoot 'DevelopmentReload.cs'

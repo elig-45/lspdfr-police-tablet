@@ -40,7 +40,8 @@ namespace LSPDFRMobileCommandBridge
 #if RELOADABLE_MODULE
         internal static void ConfigureGameplay(string path) { gamePath = path; }
 #else
-        private const string BridgeBase = "http://127.0.0.1:8788";
+        private static string bridgeBase = "http://127.0.0.1:8788";
+        private static DateTime nextConfigRead = DateTime.MinValue;
         private static readonly string GameSession = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture);
 #if LSPDFR_PLUGIN
         private const string BridgeSource = "lspdfr";
@@ -70,13 +71,11 @@ namespace LSPDFRMobileCommandBridge
             stopping = false;
             cachedUltimateBackupPeds.Clear();
             nextUltimateBackupWorldScan = DateTime.MinValue;
+            try { gamePath = ManagedRuntime.GameRoot(); }
+            catch (Exception ex) { Log("Game root detection failed: " + ex.Message); }
             LoadConfiguration();
-            Log("Plugin loaded (" + BridgeSource + "). Local bridge: " + (!String.IsNullOrEmpty(bridgeSecret) ? "configured" : "not configured"));
-            if (String.IsNullOrEmpty(bridgeSecret))
-            {
-                Log("Start the local web server once to create its bridge configuration, then reload this plugin.");
-                return;
-            }
+            ManagedRuntime.Start();
+            Log("Plugin loaded (" + BridgeSource + "). Waiting for the local bridge if necessary.");
 
             networkThread = new Thread(NetworkLoop) { IsBackground = true, Name = "LSPDFR Mobile Command HTTP" };
             networkThread.Start();
@@ -86,6 +85,10 @@ namespace LSPDFRMobileCommandBridge
         internal static void Stop()
         {
             StopWorkers();
+#if !LSPDFR_PLUGIN
+            PairingPanel.Stop();
+#endif
+            ManagedRuntime.Stop();
             Log("Plugin stopped.");
         }
 
@@ -138,14 +141,21 @@ namespace LSPDFRMobileCommandBridge
 
         private static void LoadConfiguration()
         {
+            nextConfigRead = DateTime.UtcNow.AddSeconds(1);
             try
             {
                 string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolder, "config.json");
                 if (!File.Exists(file)) return;
                 Dictionary<string, object> values = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
                 object value;
+                if (values.TryGetValue("bridgePort", out value))
+                {
+                    int port;
+                    if (Int32.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), out port) && port >= 1024 && port <= 65535)
+                        bridgeBase = "http://127.0.0.1:" + port;
+                }
                 if (values.TryGetValue("localBridgeSecret", out value)) bridgeSecret = Convert.ToString(value, CultureInfo.InvariantCulture);
-                if (values.TryGetValue("gamePath", out value)) gamePath = Convert.ToString(value, CultureInfo.InvariantCulture);
+                if (String.IsNullOrEmpty(gamePath) && values.TryGetValue("gamePath", out value)) gamePath = Convert.ToString(value, CultureInfo.InvariantCulture);
             }
             catch (Exception ex) { Log("Could not read local bridge configuration: " + ex.Message); }
         }
@@ -156,6 +166,11 @@ namespace LSPDFRMobileCommandBridge
             {
                 try
                 {
+                    if (String.IsNullOrEmpty(bridgeSecret))
+                    {
+                        if (DateTime.UtcNow >= nextConfigRead) LoadConfiguration();
+                        if (String.IsNullOrEmpty(bridgeSecret)) { Thread.Sleep(250); continue; }
+                    }
 #if LSPDFR_PLUGIN
                     DevelopmentReload.CheckForUpdate(gamePath);
 #endif
@@ -175,6 +190,7 @@ namespace LSPDFRMobileCommandBridge
                 }
                 catch (Exception ex)
                 {
+                    if (!stopping && DateTime.UtcNow >= nextConfigRead) LoadConfiguration();
                     if ((DateTime.UtcNow - lastNetworkWarning).TotalSeconds > 8)
                     {
                         lastNetworkWarning = DateTime.UtcNow;
@@ -187,7 +203,7 @@ namespace LSPDFRMobileCommandBridge
 
         private static string Http(string method, string route, string body, int timeout)
         {
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(BridgeBase + route);
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(bridgeBase + route);
             activeNetworkRequest = request;
             try
             {

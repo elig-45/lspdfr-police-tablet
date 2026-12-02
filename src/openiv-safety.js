@@ -9,8 +9,11 @@ const execFileAsync = promisify(execFile);
 async function assertOpenIVNotEditing() {
   if (process.platform !== 'win32') return;
   const checkScript = path.join(__dirname, '..', 'tools', 'check-openiv-edit.ps1');
+  const managed = process.env.POLICE_TABLET_MANAGED === '1';
+  const probe = path.join(__dirname, '..', 'tools', 'OpenIVProbe.exe');
   try {
-    await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', checkScript], {
+    // Same probe, compiled at release build time. Fail closed if it cannot run.
+    await execFileAsync(managed ? probe : 'powershell.exe', managed ? [] : ['-NoProfile', '-NonInteractive', '-File', checkScript], {
       windowsHide: true,
       timeout: 5000,
       maxBuffer: 1024 * 1024
