@@ -285,7 +285,7 @@ main { flex: 1; min-height: 0; padding: 20px 24px 18px; }
   .map-missing { padding: 17px; }
 }
 
-/* Patrol MDT: matte surfaces, agency identity, restrained radio colors. */
+/* LSPDFR Police Tablet: matte surfaces, agency identity, restrained radio colors. */
 :root {
   --heading: Arial, "Segoe UI", sans-serif;
   --body: Arial, "Segoe UI", sans-serif;

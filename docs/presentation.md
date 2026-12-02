@@ -1,10 +1,10 @@
-# Patrol MDT · La tablette de patrouille pour LSPDFR
+# LSPDFR Police Tablet · La tablette de patrouille pour LSPDFR
 
 > Prends ton service. Garde le dispatch à portée de main.
 
 ## Présentation courte
 
-Patrol MDT transforme une tablette en ordinateur embarqué pour GTA V Legacy et LSPDFR. Dès la prise de service, retrouve ton agence, ta position sur San Andreas et tes commandes radio sur un seul écran. Le journal te confirme ce que le jeu a reçu. Les commandes changent selon ta situation, du contrôle routier à la poursuite.
+LSPDFR Police Tablet transforme une tablette en ordinateur embarqué pour GTA V Legacy et LSPDFR. Dès la prise de service, retrouve ton agence, ta position sur San Andreas et tes commandes radio sur un seul écran. Le journal te confirme ce que le jeu a reçu. Les commandes changent selon ta situation, du contrôle routier à la poursuite.
 
 ## Trois scènes pour présenter le projet
 
@@ -22,4 +22,4 @@ Patrol MDT transforme une tablette en ordinateur embarqué pour GTA V Legacy et 
 
 ## Description GitHub
 
-Patrol MDT · Tablette de patrouille GTA V Legacy / LSPDFR : dispatch, carte en direct, dossiers de contrôle et flotte.
+LSPDFR Police Tablet · Tablette de patrouille GTA V Legacy / LSPDFR : dispatch, carte en direct, dossiers de contrôle et flotte.

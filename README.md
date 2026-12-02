@@ -1,6 +1,6 @@
-# Patrol MDT
+# LSPDFR Police Tablet
 
-**La tablette de patrouille pour GTA V Legacy et LSPDFR.** Lance une intervention, suis ta position sur la carte de San Andreas et consulte la fiche de la personne contrôlée depuis le navigateur. MDT signifie *Mobile Data Terminal*, l’ordinateur embarqué d’une unité de patrouille.
+**La tablette de patrouille pour GTA V Legacy et LSPDFR.** Lance une intervention, suis ta position sur la carte de San Andreas et consulte la fiche de la personne contrôlée depuis le navigateur.
 
 Panneau local pour piloter une session GTA V Legacy / LSPDFR depuis un navigateur sur le même réseau. Le serveur Node.js, les tuiles de carte et le secret du bridge restent sur le PC. Le plugin RAGE ne traite les commandes de jeu que dans un `GameFiber`.
 

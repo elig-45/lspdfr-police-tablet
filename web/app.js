@@ -240,7 +240,7 @@
     setAgencyMark(el('top-agency-logo'), agency, 'SA');
     setAgencyMark(el('map-avatar'), agency, 'SA');
     const tablet = document.body.classList.contains('tablet-shell');
-    const title = tablet ? 'Patrol MDT · Tablette LSPDFR' : 'Poste de patrouille LSPDFR';
+    const title = tablet ? 'LSPDFR Police Tablet' : 'Poste de patrouille LSPDFR';
     document.title = agency ? shortName + ' — ' + title : title;
   }
 

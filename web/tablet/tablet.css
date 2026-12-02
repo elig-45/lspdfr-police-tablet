@@ -215,7 +215,7 @@
   .tablet-shell .dispatch-button, .tablet-shortcut { min-height: 50px; }
 }
 
-/* Patrol MDT workspace */
+/* LSPDFR Police Tablet workspace */
 .tablet-shell .application {
   display: grid;
   grid-template: auto minmax(0, 1fr) / clamp(145px, 13vw, 212px) minmax(0, 1fr);

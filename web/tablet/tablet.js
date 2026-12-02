@@ -58,7 +58,7 @@ async function startTablet() {
   const navigate = (id) => tabs.find(tab => tab.dataset.tab === id)?.click();
   const header = app.querySelector('.topbar');
   header.prepend(make('div', 'tablet-wordmark', `<span class="tablet-brand-seal">${icon('radio')}</span>
-    <div><strong>Patrol <em>MDT</em></strong><small>Tablette de patrouille · LSPDFR</small></div>`));
+    <div><strong><em>LSPDFR</em> Police Tablet</strong><small>GTA V Legacy · Terminal de patrouille</small></div>`));
   header.querySelector('.top-brand').after(make('a', 'tablet-classic', 'Vue classique'));
   header.querySelector('.tablet-classic').href = '/';
 
