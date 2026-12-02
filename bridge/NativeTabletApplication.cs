@@ -198,8 +198,18 @@ namespace LSPDFRMobileCommandBridge
             {
                 if (bridge.ActiveSource != "lspdfr" || !IsTrue(GetValue(game, "onDuty")) || !IsTrue(GetValue(game, "trafficControl")))
                     return Json(503, Error("Contrôles directs indisponibles. Prends ton service dans LSPDFR."));
-                if (action != "control.inspect" && !Regex.IsMatch(StringValue(payload, "subjectId"), "^[0-9]{1,10}$"))
-                    return Json(422, Error("Relève d’abord l’identité de l’individu contrôlé."));
+                if (action != "control.inspect")
+                {
+                    string subjectId = StringValue(payload, "subjectId").Trim();
+                    if (String.IsNullOrEmpty(subjectId))
+                    {
+                        Dictionary<string, object> liveTarget = GetValue(game, "controlTarget") as Dictionary<string, object>;
+                        subjectId = StringValue(liveTarget, "subjectId").Trim();
+                        if (Regex.IsMatch(subjectId, "^[0-9]{1,10}$")) payload["subjectId"] = subjectId;
+                    }
+                    if (!Regex.IsMatch(subjectId, "^[0-9]{1,10}$"))
+                        return Json(422, Error("Aucun individu actif identifié. Actualise la fiche de contrôle puis réessaie."));
+                }
             }
             if (action == "callout.start")
             {

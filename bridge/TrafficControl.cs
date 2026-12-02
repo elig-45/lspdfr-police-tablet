@@ -313,7 +313,7 @@ namespace LSPDFRMobileCommandBridge
             if (ped == null) throw new InvalidOperationException("Aucun individu contrôlé à moins de 12 m.");
             string id = ped.Handle.ToString();
             if (action != "control.inspect" && !String.Equals(id, subjectId, StringComparison.Ordinal))
-                throw new InvalidOperationException("Le contrôle a changé. Relève de nouveau l’identité.");
+                throw new InvalidOperationException("Le sujet du contrôle a changé depuis l’affichage de la fiche. Actualise la fiche et réessaie.");
 
             var data = Describe(ped, action == "control.inspect");
             Vehicle vehicle = ped.CurrentVehicle ?? ped.LastVehicle;
