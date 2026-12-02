@@ -44,30 +44,21 @@ Certaines commandes dépendent des versions des plugins et de l'état du jeu. Co
 
 ### 1. Préparer le PC hôte
 
-Windows, GTA V **Legacy** sur PC, RAGE Plugin Hook et LSPDFR compatibles, Node.js **20.9 ou plus récent** et le dossier complet du projet. Tant qu'aucune release compilée n'est disponible, récupérez les sources.
-
-Depuis le dossier du projet, ouvrez PowerShell :
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\start.ps1
-```
-
-Si nécessaire, renseignez votre propre chemin GTA dans `gamePath`, dans `%LOCALAPPDATA%\LSPDFRMobileCommand\config.json`, puis redémarrez le terminal.
+Pour jouer : Windows, GTA V **Legacy**, RAGE Plugin Hook et LSPDFR. Le serveur HTTP/WebSocket de la tablette est intégré au plugin RPH : aucun processus Node, commande de serveur ou runtime séparé n'est nécessaire pendant le jeu. Node.js sert uniquement aux outils développeur de génération facultative des cartes et visuels.
 
 ### 2. Compiler et installer le pont
 
-Suivez le [guide d'installation](docs/installation.fr.md#compiler-et-installer-le-pont) pour compiler les DLL avec les références locales et les placer dans les dossiers RAGE Plugin Hook et LSPDFR appropriés.
+Pour compiler les sources, suivez le [guide d'installation](docs/installation.fr.md#compiler-et-installer-le-pont) avec vos références locales RPH/LSPDFR. Le dépôt de développement ne contient pas encore de version binaire prête à installer. Le plugin RPH compilé démarre le site local sur le port 8787 ; l'adaptateur LSPDFR transmet les données propres au service en boucle locale.
 
 ### 3. Connecter le deuxième écran
 
-Lancez GTA V via RAGE Plugin Hook, prenez votre service et ouvrez sur la tablette (même réseau local) :
+Lancez GTA V via RAGE Plugin Hook avec le plugin de la tablette chargé, puis ouvrez sur la tablette (même réseau local) :
 
 ```text
 http://IP-DU-PC:8787/tablet/index.html
 ```
 
-Remplacez `IP-DU-PC` par l'adresse affichée au démarrage du serveur. L'interface classique est disponible à `http://IP-DU-PC:8787/`. Les commandes s'activent lorsque le pont transmet les données du jeu. Autorisez Node.js sur les réseaux **privés uniquement** si Windows le demande.
+Remplacez `IP-DU-PC` par l'adresse locale de votre PC. L'interface classique est disponible à `http://IP-DU-PC:8787/`. Les commandes s'activent lorsque le pont transmet les données du jeu. Si le pare-feu Windows le demande, autorisez RAGE Plugin Hook sur les réseaux **privés uniquement**.
 
 [Guide d'installation et dépannage →](docs/installation.fr.md)
 

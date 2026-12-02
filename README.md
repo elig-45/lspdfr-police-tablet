@@ -44,30 +44,21 @@ Some commands depend on installed plugin versions and in-game conditions. See [i
 
 ### 1. Prepare the host PC
 
-You need Windows, GTA V **Legacy** for PC, a compatible RAGE Plugin Hook / LSPDFR installation, Node.js **20.9 or newer**, and the complete project folder. Use a checkout or source archive until a packaged release is available.
-
-From the project directory, open PowerShell:
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\start.ps1
-```
-
-The script installs npm dependencies and prints the host's local addresses. If needed, set `gamePath` in `%LOCALAPPDATA%\LSPDFRMobileCommand\config.json` to your own GTA V folder, then restart the terminal.
+The player runtime needs Windows, GTA V **Legacy**, RAGE Plugin Hook and LSPDFR. The tablet's HTTP/WebSocket host is part of the RPH plugin; no Node process, browser server command or separate runtime is needed while playing. Node.js is only used by maintainers for optional map and image asset-generation tools.
 
 ### 2. Build and install the game bridge
 
-Use the bridge build instructions in the [installation guide](docs/installation.md#build-and-install-the-bridge) to compile the DLLs against your local game/plugin references and place them in the appropriate RAGE Plugin Hook and LSPDFR folders. A development checkout is not a ready-to-play binary release.
+To build from source, follow the [installation guide](docs/installation.md#build-and-install-the-bridge) and compile against your own local RPH/LSPDFR references. A development checkout is not a ready-to-play binary release. The compiled RPH plugin starts the local site on port 8787; the LSPDFR adapter exposes game-specific data over loopback.
 
 ### 3. Connect your second screen
 
-Start GTA V through RAGE Plugin Hook and go on duty in LSPDFR. Open the following address on a tablet or another device connected to the same trusted network (replace `PC-IP` with the address printed by the server):
+Start GTA V through RAGE Plugin Hook with the tablet plugin loaded. Open the following address on a tablet or another device connected to the same trusted network (replace `PC-IP` with your PC's local IP address):
 
 ```text
 http://PC-IP:8787/tablet/index.html
 ```
 
-The classic interface is available at `http://PC-IP:8787/`. Game commands become available when the bridge supplies data. If Windows prompts you, allow Node.js on **private networks only**.
+The classic interface is available at `http://PC-IP:8787/`. Game commands become available when the bridge supplies data. If Windows Firewall prompts you, allow RAGE Plugin Hook on **private networks only**.
 
 [Full installation and troubleshooting guide →](docs/installation.md)
 

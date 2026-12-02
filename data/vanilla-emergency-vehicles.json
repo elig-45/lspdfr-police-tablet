@@ -1,0 +1,55 @@
+{
+  "source": "GTA V Legacy update.rpf: common/data/levels/gta5/vehicles.meta and dlc_patch/**/vehicles.meta",
+  "verifiedClass": "VC_EMERGENCY",
+  "models": [
+    "ambulance",
+    "fbi",
+    "fbi2",
+    "firetruk",
+    "lguard",
+    "pbus",
+    "polbuffalo",
+    "polbuffalo6",
+    "polcaracara",
+    "polcoquette4",
+    "poldominator10",
+    "poldorado",
+    "polfaction2",
+    "polgauntlet",
+    "polgreenwood",
+    "police",
+    "police2",
+    "police3",
+    "police4",
+    "police5",
+    "policeb",
+    "policeb2",
+    "policeold1",
+    "policeold2",
+    "policet",
+    "policet3",
+    "polimpaler5",
+    "polimpaler6",
+    "polterminus",
+    "pranger",
+    "riot",
+    "riot2",
+    "sheriff",
+    "sheriff2"
+  ],
+  "fallbackAgencyByModel": {
+    "lguard": "lslg_ems"
+  },
+  "fallbackAgency": {
+    "id": "gtav_emergency",
+    "name": "Véhicules d’urgence officiels GTA V",
+    "shortName": "GTA V"
+  },
+  "fallbackCategoriesByModel": {
+    "lguard": ["emergency"],
+    "firetruk": ["emergency"],
+    "ambulance": ["emergency"],
+    "riot": ["tactical"],
+    "riot2": ["tactical"]
+  }
+}
