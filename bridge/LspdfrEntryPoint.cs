@@ -6,10 +6,13 @@ namespace LSPDFRMobileCommandLspdfr
 {
     public sealed class Main : Plugin
     {
+        private static LspdfrLookupSubscription lookupSubscription;
+
         public override void Initialize()
         {
             Functions.OnOnDutyStateChanged += OnDutyStateChanged;
             Functions.PlayerWentOnDutyFinishedSelection += OnSelectionFinished;
+            lookupSubscription = LspdfrLookupSubscription.Attach(typeof(Events), Bridge.QueueLspdfrLookup, Bridge.Log);
             AppDomain.CurrentDomain.DomainUnload += OnDomainUnload;
             Bridge.Start();
         }
@@ -32,6 +35,11 @@ namespace LSPDFRMobileCommandLspdfr
 
         private static void OnDomainUnload(object sender, EventArgs args)
         {
+            Functions.OnOnDutyStateChanged -= OnDutyStateChanged;
+            Functions.PlayerWentOnDutyFinishedSelection -= OnSelectionFinished;
+            LspdfrLookupSubscription subscription = lookupSubscription;
+            lookupSubscription = null;
+            if (subscription != null) subscription.Dispose();
             Bridge.Stop();
         }
     }

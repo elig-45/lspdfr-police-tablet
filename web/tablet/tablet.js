@@ -249,7 +249,7 @@ async function startTablet() {
   control.querySelector('.section-heading').append(controlModes);
   const controlLayout = make('div', 'tablet-integration tablet-control-layout is-hidden', `
     <article class="subject-file" aria-labelledby="subject-name">
-      <header class="subject-file-header"><span>Fiche individuelle</span><strong id="subject-state">Sans dossier</strong></header>
+      <header class="subject-file-header"><span id="subject-file-kind">Fiche individuelle</span><strong id="subject-state">Sans dossier</strong></header>
       <div class="subject-identity">
         <figure class="subject-photo">
           <div class="subject-photo-frame"><img id="subject-photo" class="is-hidden" alt="Portrait de l’individu contrôlé">
@@ -268,7 +268,7 @@ async function startTablet() {
       <section id="subject-vehicle" class="subject-context is-hidden"><h3>Véhicule associé</h3><dl id="subject-vehicle-record" class="tablet-record"></dl></section>
       <section id="subject-checks" class="subject-context is-hidden"><h3>Résultats du contrôle</h3><dl id="subject-check-record" class="tablet-record"></dl></section>
     </article>
-    <div class="subject-actions"><h2>Actions de contrôle</h2><div class="tablet-integration-actions"></div></div>`);
+    <div class="subject-actions" id="subject-actions"><h2>Actions de contrôle</h2><div class="tablet-integration-actions"></div></div>`);
   const actionGroups = [
     ['Identité et véhicule', [
       ['inspect', 'Relever l’identité', 'id-card'], ['plate', 'Vérifier la plaque', 'car-outline']
@@ -284,9 +284,16 @@ async function startTablet() {
   const controlGroups = actionGroups.map(([title, actions]) => commandGroup(title, ...actions.map(([command, label, glyph]) => {
     const button = make('button', 'tablet-shortcut tablet-direct', icon(glyph) + '<strong>' + label + '</strong>');
     button.dataset.control = command;
-    button.addEventListener('click', () => document.dispatchEvent(new CustomEvent('terminal:command', {
-      detail: { action: 'control.' + command, payload: { subjectId: activeControlTarget()?.subjectId } }
-    })));
+    button.addEventListener('click', () => {
+      const subjectId = controlActionSubjectId();
+      if (!subjectId) {
+        document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Aucune fiche d’identité active pour cet individu.' }));
+        return;
+      }
+      document.dispatchEvent(new CustomEvent('terminal:command', {
+        detail: { action: 'control.' + command, payload: { subjectId } }
+      }));
+    });
     return button;
   })));
   controls.append(...controlGroups);
@@ -317,12 +324,27 @@ async function startTablet() {
     const game = latestStatus?.game;
     return latestStatus?.gameConnected && game?.trafficControl ? game.controlTarget : null;
   }
+  function controlActionSubjectId() {
+    const target = activeControlTarget();
+    if (!target) return '';
+    const targetId = String(target.subjectId ?? '').trim();
+    if (/^[0-9]{1,10}$/.test(targetId)) return targetId;
+
+    // A status update can briefly omit the handle while the matching live
+    // identity record is already on screen. The game bridge revalidates it
+    // against the current stopped pedestrian before performing an action.
+    const record = currentRecord;
+    const recordId = String(record?.subjectId ?? '').trim();
+    return record?.subjectType !== 'vehicle' && /^[0-9]{1,10}$/.test(recordId) ? recordId : '';
+  }
   function updateControlView() {
     const hasTarget = Boolean(activeControlTarget()?.subjectId);
-    const showLiveControl = hasTarget && !browseDuringControl;
+    const hasLookup = currentRecord?.source === 'lspdfr-lookup';
+    const hasRecord = hasTarget || hasLookup;
+    const showLiveControl = hasRecord && !browseDuringControl;
     const title = showLiveControl ? 'Contrôle en cours' : 'Dossiers et recherches';
     if (controlTitle.textContent !== title) controlTitle.textContent = title;
-    controlModes.classList.toggle('is-hidden', !hasTarget);
+    controlModes.classList.toggle('is-hidden', !hasRecord);
     controlMode.setAttribute('aria-pressed', String(showLiveControl));
     recordsMode.setAttribute('aria-pressed', String(!showLiveControl));
     controlLayout.classList.toggle('is-hidden', !showLiveControl);
@@ -341,15 +363,16 @@ async function startTablet() {
     }
   } catch { /* The portrait store can be unavailable in private browsing. */ }
   let currentRecord = null;
+  let lastLookupId = null;
   const identityFields = ['forename', 'surname', 'birthDate', 'gender', 'timesStopped', 'citations', 'advisory'];
-  const vehicleFields = ['plate', 'model', 'owner', 'registration', 'insurance'];
+  const vehicleFields = ['plate', 'model', 'vehicleColor', 'owner', 'registration', 'insurance'];
   const checkFields = ['alcoholOverLimit', 'underDrugsInfluence'];
   let searchType = 'person';
   const fields = {
     forename: 'Prénom', surname: 'Nom', birthDate: 'Naissance', gender: 'Sexe', license: 'Permis',
     timesStopped: 'Contrôles enregistrés', advisory: 'Signalement',
     wanted: 'Recherché', citations: 'Contraventions', plate: 'Plaque', model: 'Véhicule',
-    owner: 'Titulaire', registration: 'Immatriculation', insurance: 'Assurance',
+    owner: 'Titulaire', registration: 'Immatriculation', insurance: 'Assurance', vehicleColor: 'Couleur',
     alcoholOverLimit: 'Alcool au-dessus de la limite', underDrugsInfluence: 'Sous stupéfiants', arrested: 'Arrêté',
     contact: 'Personne contrôlée'
   };
@@ -399,7 +422,7 @@ async function startTablet() {
     const plate = normalizePlate(record.plate);
     const entries = [
       [person, 'person', ['name', ...identityFields, 'wanted', 'license', 'arrested', 'plate', 'model', ...checkFields]],
-      [plate, 'vehicle', [...vehicleFields, 'contact']]
+      [plate, 'vehicle', [...vehicleFields, 'vehiclePhotoUrl', 'contact']]
     ];
     let updated = false;
     for (const [id, type, selection] of entries) {
@@ -408,7 +431,7 @@ async function startTablet() {
       const previous = archive.get(key)?.data;
       const data = { ...previous };
       for (const field of selection) {
-        const value = field === 'contact' ? record.name : record[field];
+        const value = field === 'contact' ? (record.subjectType === 'vehicle' ? record.owner : record.name) : record[field];
         if (value !== undefined && value !== null && value !== '') data[field] = value;
       }
       if (JSON.stringify(data) === JSON.stringify(previous)) continue;
@@ -427,34 +450,43 @@ async function startTablet() {
   }
   function showSubject() {
     const record = currentRecord;
+    const isVehicle = record?.subjectType === 'vehicle';
     const key = recordKey(record);
-    const photo = portraits.get(key);
-    at('subject-name').textContent = record?.name || 'Aucun individu sélectionné';
-    at('subject-state').textContent = record ? (record.arrested ? 'Arrêté' : 'Identité relevée') : 'Sans dossier';
+    const photo = isVehicle ? record.vehiclePhotoUrl : portraits.get(key);
+    at('subject-file-kind').textContent = isVehicle ? 'Fiche véhicule' : 'Fiche individuelle';
+    at('subject-name').textContent = isVehicle ? (record.vehicleName || record.name || record.model || 'Véhicule') : record?.name || 'Aucun individu sélectionné';
+    at('subject-state').textContent = isVehicle ? 'Plaque identifiée' : record ? (record.arrested ? 'Arrêté' : 'Identité relevée') : 'Sans dossier';
     at('subject-state').classList.toggle('is-alert', !!record?.arrested);
-    at('subject-photo-add').disabled = !key;
-    at('subject-photo-add').textContent = photo ? 'Changer la photo' : 'Ajouter une photo';
+    at('subject-photo').alt = isVehicle ? 'Photo du véhicule issue du catalogue validé' : 'Portrait de l’individu contrôlé';
+    at('subject-photo-empty').innerHTML = icon(isVehicle ? 'car-outline' : 'account-outline') + '<span>' + (isVehicle ? 'Photo non disponible' : 'Aucune photo') + '</span>';
+    at('subject-photo-add').classList.toggle('is-hidden', isVehicle);
+    at('subject-photo-add').disabled = isVehicle || !key;
+    at('subject-photo-add').textContent = photo && !isVehicle ? 'Changer la photo' : 'Ajouter une photo';
     showPortrait(at('subject-photo'), at('subject-photo-empty'), photo);
+    at('control-hint').textContent = isVehicle ? 'Résultat de l’identification transmis par LSPDFR.'
+      : activeControlTarget()?.inVehicle ? 'Individu à bord de son véhicule.'
+        : activeControlTarget() ? 'Individu contrôlé à proximité.' : 'Fiche issue d’une consultation LSPDFR.';
     const flags = at('subject-flags');
     flags.replaceChildren();
-    if (typeof record?.wanted === 'boolean') {
+    if (!isVehicle && typeof record?.wanted === 'boolean') {
       const flag = make('span', 'subject-flag' + (record.wanted ? ' is-alert' : ''), '');
       flag.textContent = record.wanted ? 'Recherché' : 'Non recherché';
       flags.append(flag);
     }
-    if (record?.license) {
+    if (!isVehicle && record?.license) {
       const flag = make('span', 'subject-flag', '');
       flag.textContent = 'Permis · ' + formatField('license', record.license);
       flags.append(flag);
     }
-    showRecord(at('control-record'), record, identityFields);
+    showRecord(at('control-record'), record, isVehicle ? vehicleFields : identityFields);
     for (const [section, list, selection] of [
       ['subject-vehicle', 'subject-vehicle-record', vehicleFields],
       ['subject-checks', 'subject-check-record', checkFields]
     ]) {
       showRecord(at(list), record, selection);
-      at(section).classList.toggle('is-hidden', !at(list).childElementCount);
+      at(section).classList.toggle('is-hidden', isVehicle || !at(list).childElementCount);
     }
+    at('subject-actions').classList.toggle('is-hidden', isVehicle || !activeControlTarget());
   }
   const crop = make('dialog', 'subject-crop', `
     <form method="dialog">
@@ -552,7 +584,7 @@ async function startTablet() {
       card.querySelector('strong').textContent = result.name || result.plate;
       const description = searchType === 'vehicle' ? result.model : result.birthDate && 'Né(e) le ' + formatField('birthDate', result.birthDate);
       card.querySelector('small').textContent = [description, Number.isFinite(recordedAt) && recordDate.format(recordedAt)].filter(Boolean).join(' · ');
-      const photo = portraits.get(recordKey(result));
+      const photo = entry.type === 'vehicle' ? result.vehiclePhotoUrl : portraits.get(recordKey(result));
       if (photo) {
         const thumb = make('img', 'subject-directory-photo', '');
         thumb.alt = '';
@@ -597,7 +629,7 @@ async function startTablet() {
       const command = button.dataset.control;
       const needsStp = command === 'alcohol' || command === 'drugs';
       let reason = '';
-      if (!target) reason = 'Aucun individu contrôlé à portée.';
+      if (!target || !controlActionSubjectId()) reason = 'Aucun individu contrôlé à portée.';
       else if (needsStp && !game.stopThePedAvailable) reason = 'Stop The Ped est indisponible.';
       else if (command === 'plate' && !target?.plate) reason = 'Aucun véhicule associé.';
       else if (command === 'release' && !target?.arrested) reason = 'L’individu n’est pas arrêté.';
@@ -610,7 +642,11 @@ async function startTablet() {
     for (const group of controlGroups) {
       group.classList.toggle('is-hidden', !group.querySelector('[data-control]:not([disabled])'));
     }
-    at('control-hint').textContent = target?.inVehicle ? 'Individu à bord de son véhicule.' : 'Individu contrôlé à proximité.';
+    at('subject-actions').classList.toggle('is-hidden', !target || currentRecord?.subjectType === 'vehicle');
+    at('control-hint').textContent = target?.inVehicle ? 'Individu à bord de son véhicule.'
+      : target ? 'Individu contrôlé à proximité.'
+        : currentRecord?.subjectType === 'vehicle' ? 'Résultat de l’identification transmis par LSPDFR.'
+          : currentRecord?.source === 'lspdfr-lookup' ? 'Fiche issue d’une consultation LSPDFR.' : 'Relève l’identité d’un individu contrôlé à proximité.';
   }
   function applyControlRecord(record) {
     if (!record.subjectId) return;
@@ -625,6 +661,15 @@ async function startTablet() {
   }
   document.addEventListener('terminal:result', ({ detail }) => {
     if (!detail.ok || !detail.action?.startsWith('control.') || !detail.record) return;
+    if (detail.action === 'control.lookup') {
+      applyControlRecord(detail.record);
+      lastLookupId = detail.record.lookupId || lastLookupId;
+      browseDuringControl = false;
+      updateControlView();
+      updateControlButtons();
+      navigate('control');
+      return;
+    }
     const target = activeControlTarget();
     if (target && target.subjectId !== detail.record.subjectId) return;
     if (target) applyControlRecord(detail.record);
@@ -652,6 +697,7 @@ async function startTablet() {
   recenter.title = 'Recentrer sur le joueur';
   let latestStatus;
   let lastTargetSnapshot = '';
+  let lastTargetSubjectId = null;
   function placeMap() {
     const preview = dispatch.classList.contains('is-active') && latestStatus?.map?.available;
     const destination = preview ? at('tablet-minimap') : mapLayout;
@@ -678,12 +724,26 @@ async function startTablet() {
       lastTargetSnapshot = nextTargetSnapshot;
       if (target) applyControlRecord(target);
       else {
-        currentRecord = null;
-        browseDuringControl = false;
-        if (crop.open) crop.close();
-        showSubject();
+        if (currentRecord?.source !== 'lspdfr-lookup') {
+          currentRecord = null;
+          browseDuringControl = false;
+          if (crop.open) crop.close();
+          showSubject();
+        }
       }
       updateControlView();
+    }
+    if (target && target.subjectId !== lastTargetSubjectId) navigate('control');
+    lastTargetSubjectId = target?.subjectId || null;
+    const lookup = detail.game?.controlLookup;
+    if (lookup?.lookupId && lookup.lookupId !== lastLookupId) {
+      lastLookupId = lookup.lookupId;
+      if (!target || target.subjectId === lookup.subjectId) {
+        applyControlRecord(lookup);
+        browseDuringControl = false;
+        updateControlView();
+        navigate('control');
+      }
     }
     updateControlButtons();
     const game = detail.game;
