@@ -43,7 +43,9 @@ $lspdfrOutput = Join-Path $OutputDir 'LSPDFRMobileCommandLspdfr.dll'
 $devOutput = Join-Path $OutputDir 'LSPDFRMobileCommandLogic.dll'
 $references = @(
   (Join-Path $ReferenceDir 'RagePluginHookSDK.dll'),
-  (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Web.Extensions.dll')
+  (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Web.Extensions.dll'),
+  (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Drawing.dll'),
+  (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Xml.dll')
 )
 $references = $references | Where-Object { Test-Path -LiteralPath $_ }
 if (-not ($references | Where-Object { $_ -like '*System.Web.Extensions.dll' })) {
@@ -57,12 +59,21 @@ $lspdfrEntryPoint = Join-Path $PSScriptRoot 'LspdfrEntryPoint.cs'
 $calloutCatalog = Join-Path $PSScriptRoot 'CalloutCatalog.cs'
 $trafficControl = Join-Path $PSScriptRoot 'TrafficControl.cs'
 if (-not $DevLogicOnly) {
-  $hostInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs') + (Join-Path $PSScriptRoot 'NativeGameServer.cs')
+  $gameBridgeInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs') + (Join-Path $PSScriptRoot 'NativeGameServer.cs')
+  $hostInputs = $gameBridgeInputs + @(
+    (Join-Path $PSScriptRoot 'NativeTabletHttpServer.cs'),
+    (Join-Path $PSScriptRoot 'NativeBridgeCoordinator.cs'),
+    (Join-Path $PSScriptRoot 'NativeTabletApplication.cs'),
+    (Join-Path $PSScriptRoot 'NativeVehicleCatalog.cs'),
+    (Join-Path $PSScriptRoot 'NativeGameMapBuilder.cs'),
+    (Join-Path $PSScriptRoot 'NativeRageCli.cs'),
+    (Join-Path $PSScriptRoot 'OpenIvEditMode.cs')
+  )
   & $csc /nologo /target:library /optimize+ /debug- /out:$output $referenceArgs $hostInputs
   if ($LASTEXITCODE -ne 0) { throw "Bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $output"
   $reloadHost = Join-Path $PSScriptRoot 'DevelopmentReload.cs'
-  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $hostInputs $lspdfrEntryPoint $calloutCatalog $trafficControl $reloadHost
+  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $gameBridgeInputs $lspdfrEntryPoint $calloutCatalog $trafficControl $reloadHost
   if ($LASTEXITCODE -ne 0) { throw "LSPDFR bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $lspdfrOutput"
 }

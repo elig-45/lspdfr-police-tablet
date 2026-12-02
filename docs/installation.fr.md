@@ -4,18 +4,11 @@
 
 ## Prérequis
 
-Windows, GTA V Legacy sur PC, RAGE Plugin Hook, LSPDFR, Node.js 20.9 minimum et le dossier complet du projet. Les références locales des plugins sont nécessaires à la compilation du pont. Ultimate Backup, Stop The Ped et CompuLite sont des intégrations facultatives.
+Pour jouer : Windows, GTA V Legacy sur PC, RAGE Plugin Hook et LSPDFR. Le serveur HTTP/WebSocket tourne dans le plugin RPH ; Node.js n'est pas requis pendant le jeu. Les références locales des plugins sont nécessaires pour compiler les sources. Node.js 20.9 et npm restent réservés aux outils développeur de génération des ressources. Ultimate Backup, Stop The Ped et CompuLite sont des intégrations facultatives.
 
-## Démarrer le serveur web
+## Démarrer la tablette
 
-Dans PowerShell, depuis la racine du projet :
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\start.ps1
-```
-
-Le script installe les dépendances npm et prépare la carte native si nécessaire, lorsqu'OpenIV n'édite pas d'archive. Il affiche les adresses locales et détecte une instance déjà démarrée. Le chemin GTA initial de développement est `D:\Jeux\Epic Games\GTAV` ; adaptez `gamePath` dans `%LOCALAPPDATA%\LSPDFRMobileCommand\config.json`, puis redémarrez.
+Le plugin RPH démarre le serveur local sur le port TCP 8787 dès son chargement. Le port 8788 sert au pont interne RPH et 8789 à l'adaptateur LSPDFR ; ces deux ports restent liés à la boucle locale. Ouvrez `http://IP-DU-PC:8787/tablet/index.html` depuis un appareil du même réseau privé. Windows peut demander une règle de pare-feu pour RAGE Plugin Hook ; limitez-la aux réseaux privés. Aucun appairage, commande Node ou runtime distinct n'est utilisé.
 
 Vérifier l'installation sans modifier les fichiers GTA :
 
@@ -36,8 +29,17 @@ Remplacez le chemin par celui de votre installation. Les fichiers compilés sont
 | `LSPDFRMobileCommandBridge.dll` | `Plugins` | Pont RPH, données et commandes GTA |
 | `LSPDFRMobileCommandLspdfr.dll` | `Plugins\LSPDFR` | Adaptateur LSPDFR : agence, poursuites, renforts |
 | `LSPDFRMobileCommandLogic.dll` | Cache local via `bridge/publish-dev.ps1` | Logique remplaçable pendant le développement |
+| `web`, `data\garage-emblems`, `data\garage-sources.json`, `tools\rage.exe` | À côté de `LSPDFRMobileCommandBridge.dll` | Interface, visuels de secours et scan du catalogue |
 
-Lancez GTA via RAGE Plugin Hook et vérifiez que le pont RPH est chargé. Sur l'installation initiale, `startup.rphs` charge déjà les plugins RPH. Prenez votre service au commissariat, puis revenez en jeu : LSPDFR charge son adaptateur à la première prise de service. Après remplacement d'une DLL, redémarrez la session ou rechargez LSPDFR hors intervention. Le bouton Force Duty utilise le raccourci de console configuré dans `RagePluginHook.ini` : GTA doit être au premier plan, en jeu, console initialement fermée.
+Pour générer un ZIP sans écrire dans le dossier du jeu :
+
+```powershell
+.\bridge\package.ps1 -GameRoot 'X:\Chemin\Vers\GTAV' -SdkArchive 'X:\Chemin\RAGEPluginHook-SDK.zip'
+```
+
+Le script compile puis assemble les deux plugins et leurs ressources dans `build\release`. Il refuse de créer le paquet si la version de fichier du SDK ne correspond pas à celle du RPH installé. Le paquet n'inclut ni GTA V, ni RPH, ni LSPDFR. L'environnement local actuel n'a pas encore un SDK assorti au runtime 1.131 ; son binaire de compilation n'est donc pas annoncé comme testable en jeu.
+
+Lancez GTA via RAGE Plugin Hook et vérifiez que le plugin RPH est chargé. Sur l'installation de développement actuelle, `startup.rphs` charge déjà les plugins RPH. LSPDFR charge son adaptateur selon son cycle normal de plugins. Après remplacement d'une DLL, redémarrez la session ou rechargez LSPDFR hors intervention. Le bouton Force Duty utilise le raccourci de console configuré dans `RagePluginHook.ini` : GTA doit être au premier plan, en jeu, console initialement fermée.
 
 Sur le même réseau privé, ouvrez `http://IP-DU-PC:8787/tablet/index.html` ou `http://IP-DU-PC:8787/` pour le terminal classique.
 
@@ -45,7 +47,7 @@ Sur le même réseau privé, ouvrez `http://IP-DU-PC:8787/tablet/index.html` ou 
 
 | Problème | Vérification |
 | --- | --- |
-| Impossible de se connecter | Même réseau privé, bonne adresse IP du PC (pas `127.0.0.1` sur la tablette), pare-feu Windows et port 8787. |
+| Impossible de se connecter | Même réseau privé, bonne adresse IP du PC (pas `127.0.0.1` sur la tablette), autorisation pare-feu privée pour RAGE Plugin Hook et port 8787. |
 | Commandes indisponibles | Pont RPH chargé, prise de service LSPDFR lorsque requise, journaux du pont et du serveur. |
 | Liste des callouts vide après mise à jour | Le registre est limité à l'assembly LSPDFR vérifié localement et doit être revérifié. |
 | Stop The Ped / CompuLite ne s'ouvre pas | GTA au premier plan, touche INI correcte ; véhicule reconnu comme véhicule de police pour CompuLite. |
@@ -95,13 +97,11 @@ Les photos sont issues des références de `data/garage-sources.json` ; les phot
 .\bridge\publish-dev.ps1
 ```
 
-Publie la logique remplaçable dans `%LOCALAPPDATA%\LSPDFRMobileCommand\dev`. La validation se fait sur la fibre de jeu ; en cas d'échec la version précédente reste active. Révision : `game.developmentRevision` sur `/api/status` et `bridge.log`. Retour à la logique intégrée avec `-UseEmbedded`. Limite de 24 chargements par session (.NET Framework conserve les assemblies). Modifications du transport, du démarrage ou du cycle de service : recharger l'adaptateur ; HTML/CSS/JS : rafraîchir le navigateur ; `server.js` : relancer le serveur.
+Publie la logique remplaçable dans `%LOCALAPPDATA%\LSPDFRMobileCommand\dev`. La validation se fait sur la fibre de jeu ; en cas d'échec la version précédente reste active. Révision : `game.developmentRevision` sur `/api/status` et `bridge.log`. Retour à la logique intégrée avec `-UseEmbedded`. Limite de 24 chargements par session (.NET Framework conserve les assemblies). Modifications du transport, du démarrage ou du cycle de service : recharger l'adaptateur ; HTML/CSS/JS : rafraîchir le navigateur. Les DLL compilées doivent être reconstruites et rechargées pour tester des changements C#.
 
 ## Réseau et données
 
-Le serveur Node héberge encore l'interface et les routes publiques sur le port 8787. Les plugins RPH et LSPDFR exposent désormais leur pont C# uniquement sur `127.0.0.1:8788` et `127.0.0.1:8789`; aucun port du pont n'est accessible au réseau local. Le serveur transfère les commandes au plugin connecté et retire les anciens secrets de pont de la configuration. Les requêtes depuis la tablette restent limitées au réseau privé et à la même origine ; aucun code d'appairage n'est utilisé.
-
-Cette étape remplace le transport du pont de jeu. Elle ne retire pas encore Node de l'installation : le serveur web public, l'API, le WebSocket, le scan de catalogue et le traitement des images restent à porter et à valider en C# avant la suppression du runtime Node.
+Le plugin RPH héberge l'interface, l'API HTTP, le WebSocket, le scan du catalogue et l'import d'images sur le port 8787. Il transmet les commandes aux fibres de jeu par deux serveurs C# limités à `127.0.0.1:8788` et `127.0.0.1:8789`. Les requêtes publiques restent limitées au réseau privé et à la même origine ; aucun code d'appairage n'est utilisé. Aucun appel réseau ni traitement HTTP n'est exécuté sur la fibre GTA ; seules les commandes validées y sont traitées.
 
 N'expose aucun port sur Internet et n'utilise que des réseaux de confiance. Cartes, visuels et journaux restent sur le PC hôte ; les relevés locaux restent dans le navigateur. Masque les informations privées avant de partager un journal.
 

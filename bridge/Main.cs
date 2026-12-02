@@ -51,7 +51,11 @@ namespace LSPDFRMobileCommandBridge
         private static volatile bool stopping;
         private static volatile bool dutyReady = BridgeSource == "rage";
         private static int bridgePort = 8788;
+        private static int uiPort = 8787;
         private static NativeGameServer nativeServer;
+#if !LSPDFR_PLUGIN
+        private static NativeBridgeCoordinator tabletServer;
+#endif
 #if LSPDFR_PLUGIN
         private static volatile bool onDuty;
         private static DateTime dutyReadyAfter = DateTime.MaxValue;
@@ -77,6 +81,17 @@ namespace LSPDFRMobileCommandBridge
                 Log("Plugin loaded (" + BridgeSource + "). Native local bridge: 127.0.0.1:" + nativeServer.Port);
             }
             catch (Exception ex) { Log("Native local bridge could not start: " + ex.Message); }
+#if !LSPDFR_PLUGIN
+            try
+            {
+                string appHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolder);
+                string contentRoot = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+                tabletServer = new NativeBridgeCoordinator(uiPort, bridgePort, gamePath, Path.Combine(appHome, "data"), contentRoot, Log);
+                tabletServer.Start();
+                Log("Tablet ready at http://PC-IP:" + tabletServer.WebPort + "/tablet/index.html");
+            }
+            catch (Exception ex) { Log("Native tablet HTTP/WebSocket server could not start: " + ex); }
+#endif
 #if LSPDFR_PLUGIN
             developmentReloadThread = new Thread(DevelopmentReloadLoop) { IsBackground = true, Name = "LSPDFR Tablet Development Reload" };
             developmentReloadThread.Start();
@@ -141,6 +156,11 @@ namespace LSPDFRMobileCommandBridge
         private static void StopWorkers()
         {
             stopping = true;
+#if !LSPDFR_PLUGIN
+            NativeBridgeCoordinator coordinator = tabletServer;
+            tabletServer = null;
+            if (coordinator != null) coordinator.Dispose();
+#endif
             NativeGameServer server = nativeServer;
             nativeServer = null;
             if (server != null) server.Dispose();
@@ -148,18 +168,25 @@ namespace LSPDFRMobileCommandBridge
 
         private static void LoadConfiguration()
         {
+            string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolder);
+            string file = Path.Combine(directory, "config.json");
+            Dictionary<string, object> values = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppFolder, "config.json");
                 if (File.Exists(file))
                 {
-                    Dictionary<string, object> values = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+                    values = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file)) ?? values;
                     object value;
                     if (values.TryGetValue("gamePath", out value)) gamePath = Convert.ToString(value, CultureInfo.InvariantCulture);
                     if (values.TryGetValue("bridgePort", out value))
                     {
                         int configuredPort = Convert.ToInt32(value, CultureInfo.InvariantCulture);
                         if (configuredPort >= 1024 && configuredPort <= 65534) bridgePort = configuredPort;
+                    }
+                    if (values.TryGetValue("uiPort", out value))
+                    {
+                        int configuredPort = Convert.ToInt32(value, CultureInfo.InvariantCulture);
+                        if (configuredPort >= 1024 && configuredPort <= 65535) uiPort = configuredPort;
                     }
                 }
             }
@@ -170,6 +197,19 @@ namespace LSPDFRMobileCommandBridge
                 catch { }
                 if (String.IsNullOrWhiteSpace(gamePath)) gamePath = AppDomain.CurrentDomain.BaseDirectory;
             }
+            try
+            {
+                Directory.CreateDirectory(directory);
+                Directory.CreateDirectory(Path.Combine(directory, "data", "logs"));
+                values["gamePath"] = gamePath;
+                values["bridgePort"] = bridgePort;
+                values["uiPort"] = uiPort;
+                values.Remove("localBridgeSecret");
+                string temp = file + ".tmp";
+                File.WriteAllText(temp, new JavaScriptSerializer().Serialize(values), new UTF8Encoding(false));
+                if (File.Exists(file)) File.Replace(temp, file, null); else File.Move(temp, file);
+            }
+            catch (Exception ex) { Log("Could not save local tablet configuration: " + ex.Message); }
         }
 
         private static string ReadLatestState()

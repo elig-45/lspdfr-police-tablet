@@ -5,20 +5,13 @@
 ## Requirements
 
 - Windows, GTA V Legacy, RAGE Plugin Hook and LSPDFR installed on the host PC.
-- Node.js 20.9 or newer; complete project checkout.
+- No Node.js runtime is needed while playing; Node.js 20.9 and npm are maintainer tools for optional local map/image generation only.
 - Local game/plugin references required by `bridge/build.ps1`.
 - A browser on the same trusted private network. Ultimate Backup, Stop The Ped and CompuLite provide optional integrations.
 
-## Start the web server
+## Start the tablet
 
-From the project directory in PowerShell:
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\start.ps1
-```
-
-The script installs npm dependencies and prepares the native map when required and OpenIV is not editing archives. It prints local addresses and detects an existing terminal process. The original development default is `D:\Jeux\Epic Games\GTAV`; change `gamePath` in `%LOCALAPPDATA%\LSPDFRMobileCommand\config.json` for your installation, then restart.
+The RPH plugin starts HTTP/WebSocket on TCP 8787 when loaded. Internal game bridges use loopback-only ports 8788 and 8789. Open `http://PC-IP:8787/tablet/index.html` from a device on the same private LAN. If Windows Firewall prompts, allow RAGE Plugin Hook on private networks. No Node process or pairing code is involved.
 
 Before building, inspect your game and plugin versions without modifying GTA files:
 
@@ -41,6 +34,15 @@ The build outputs DLLs to `build\out` without modifying the game. Install the tw
 | `LSPDFRMobileCommandBridge.dll` | `Plugins` | RPH game state and supported commands, including off-duty state |
 | `LSPDFRMobileCommandLspdfr.dll` | `Plugins\LSPDFR` | LSPDFR adapter for agency, pursuits and backup |
 | `LSPDFRMobileCommandLogic.dll` | Local terminal cache via `bridge/publish-dev.ps1` | Replaceable development logic |
+| `web`, `data\garage-emblems`, `data\garage-sources.json`, `tools\rage.exe` | Beside `LSPDFRMobileCommandBridge.dll` | UI, fallback visuals and vehicle catalog scan |
+
+To assemble a ZIP without writing to the game directory:
+
+```powershell
+.\bridge\package.ps1 -GameRoot 'X:\Path\To\GTAV' -SdkArchive 'X:\Path\To\RAGEPluginHook-SDK.zip'
+```
+
+The script compiles and packages the two plugins and their resources under `build\release`. It refuses to create a package when the SDK file version differs from the installed RPH runtime. The archive does not contain GTA V, RPH or LSPDFR. The current local SDK does not match the installed 1.131 runtime, so its build output is not presented as in-game tested.
 
 Start GTA V through RAGE Plugin Hook and make sure the RPH bridge is loaded. On the original development setup, `startup.rphs` already loads RPH plugins. Go on duty at a station; LSPDFR loads the adapter on the first duty session. Return to gameplay for dispatch to activate. Do not copy SDK or third-party game binaries from someone else's installation.
 
@@ -52,7 +54,7 @@ Open `http://PC-IP:8787/tablet/index.html` on the second screen or `http://PC-IP
 
 | Symptom | Check |
 | --- | --- |
-| Tablet cannot connect | Both devices must be on the same private LAN; use the PC's LAN IP, not `127.0.0.1` on the tablet. Check Windows private-network firewall permission for Node.js and TCP 8787. |
+| Tablet cannot connect | Both devices must be on the same private LAN; use the PC's LAN IP, not `127.0.0.1` on the tablet. Allow RAGE Plugin Hook on private networks and check TCP 8787. |
 | Web UI loads but game commands are unavailable | Check that the RPH bridge is loaded and LSPDFR is on duty when required. Check the bridge and terminal logs. |
 | Callout list missing after an update | The registry is restricted to the locally verified LSPDFR assembly; it needs revalidation after a version change. |
 | Stop The Ped / CompuLite shortcut does not open | Keep GTA in the foreground; check the INI key. CompuLite also requires a vehicle GTA recognizes as police. A successful key transmission is not confirmation that its menu opened. |
@@ -111,13 +113,11 @@ Once the current adapter is loaded, publish a development logic module:
 .\bridge\publish-dev.ps1
 ```
 
-The bridge validates the module on the game fiber and keeps the previous revision if validation fails. Inspect `game.developmentRevision` on `/api/status` and `bridge.log`. Revert with `-UseEmbedded`. Transport, startup and duty-cycle changes still require adapter reload. The bridge limits hot module loads to 24 per session because .NET Framework retains assemblies until the LSPDFR domain unloads. HTML/CSS/JS changes require browser refresh; `server.js` changes require web server restart.
+The bridge validates the module on the game fiber and keeps the previous revision if validation fails. Inspect `game.developmentRevision` on `/api/status` and `bridge.log`. Revert with `-UseEmbedded`. Transport, startup and duty-cycle changes still require adapter reload. The bridge limits hot module loads to 24 per session because .NET Framework retains assemblies until the LSPDFR domain unloads. HTML/CSS/JS changes require browser refresh. C# host changes require a rebuild and plugin reload.
 
 ## Network and data
 
-The Node server still hosts the web interface and public API on TCP 8787. The RPH and LSPDFR plugins now expose their C# game bridges only on `127.0.0.1:8788` and `127.0.0.1:8789`; the game bridge is not reachable from the LAN. The server forwards commands to the connected plugin and removes any legacy bridge secret from configuration. Tablet requests remain restricted to the private LAN and same origin; no pairing code is used.
-
-This step replaces the game-bridge transport only. Node is still required to host the website, HTTP API, WebSocket, catalog scan and image processing. Those pieces must be ported and checked for parity in C# before Node can be removed from the install.
+The RPH plugin hosts the UI, HTTP API, WebSocket, catalog scan and photo import on TCP 8787. It relays validated commands to C# game fibers through loopback-only ports 8788 and 8789. HTTP and network work stays off the GTA fiber; only validated game commands run there. Public requests remain limited to the private LAN and same origin, with no pairing code.
 
 Do not forward ports or expose the web interface to the public Internet. Maps, asset approvals and logs stay on the host; browser-local records remain in the browser. Review logs before sharing.
 
