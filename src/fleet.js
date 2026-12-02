@@ -3,6 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const sources = require('../data/garage-sources.json');
+const vanillaEmergency = require('../data/vanilla-emergency-vehicles.json');
+const vanillaEmergencyModels = new Set(vanillaEmergency.models.map(model => model.toLowerCase()));
 
 const units = {
   lspd_swat: ['lspd', 'SWAT'], lssd_swat: ['lssd', 'SWAT'], bcso_swat: ['bcso', 'SWAT'],
@@ -22,6 +24,8 @@ const units = {
 };
 const extraAgencies = {
   usaf: { id: 'usaf', name: 'U.S. Air Force Police', shortName: 'USAF', scriptName: '' },
+  lslg_ems: { id: 'lslg_ems', name: 'Los Santos Lifeguard', shortName: 'LSLG' },
+  gtav_emergency: vanillaEmergency.fallbackAgency,
   lscofd: { id: 'lscofd', name: 'Los Santos County Fire Department', shortName: 'LSCoFD' },
   bcfd: { id: 'bcfd', name: 'Blaine County Fire Department', shortName: 'BCFD' },
   saf: { id: 'saf', name: 'San Andreas Fire', shortName: 'SAF' }
@@ -112,10 +116,14 @@ function buildFleet(catalog, dataPath) {
     if (agencyId === 'sapr' && hasStateParks) agencyId = 'sasp';
     if (!agencyId && !pack && ['lspdbuffalostxum', 'lspdbuffsumk'].includes(model) &&
         String(item.package || '').toLowerCase() === 'lspdumkbuffalo') agencyId = 'lspd';
+    if (!agencyId && vanillaEmergencyModels.has(model)) {
+      agencyId = vanillaEmergency.fallbackAgencyByModel[model] || vanillaEmergency.fallbackAgency.id;
+    }
     if (agencyId && !agencies.has(agencyId) && extraAgencies[agencyId]) {
       agencies.set(agencyId, { ...extraAgencies[agencyId], vehicles: [] });
     }
     const agency = agencies.get(agencyId);
+    if (!agency) continue;
     const id = (agency?.id || 'unassigned') + '|' + model;
     const categories = specific?.[2] && !configured ? [specific[2]] : [...(item.categories || [])];
     if (specific?.[2] && !categories.includes(specific[2])) categories.push(specific[2]);
@@ -136,6 +144,25 @@ function buildFleet(catalog, dataPath) {
       liveries: [...(item.liveries || [])], extras: [...(item.extras || [])]
     });
     if (agency) agency.vehicles.push(id);
+  }
+
+  const representedModels = new Set([...vehicles.values()].map(vehicle => String(vehicle.spawnId || vehicle.model).toLowerCase()));
+  for (const model of vanillaEmergencyModels) {
+    if (representedModels.has(model)) continue;
+    const agencyId = vanillaEmergency.fallbackAgencyByModel[model] || vanillaEmergency.fallbackAgency.id;
+    if (!agencies.has(agencyId)) agencies.set(agencyId, { ...extraAgencies[agencyId], vehicles: [] });
+    const agency = agencies.get(agencyId);
+    const id = agency.id + '|' + model;
+    const vehicle = {
+      id, agencyId: agency.id, agencyName: agency.name, agencyShortName: agency.shortName,
+      model, spawnId: model, name: model, package: null, packName: 'Véhicules GTA V', packSource: null,
+      source: vanillaEmergency.source, availability: 'Modèle officiel classé VC_EMERGENCY', isDlc: false,
+      spawnable: true, loadouts: [], categories: vanillaEmergency.fallbackCategoriesByModel[model] || ['patrol'],
+      liveries: [], extras: [], units: [], previousIds: []
+    };
+    vehicles.set(id, vehicle);
+    agency.vehicles.push(id);
+    representedModels.add(model);
   }
 
   for (const vehicle of vehicles.values()) {
