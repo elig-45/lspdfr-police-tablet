@@ -87,12 +87,9 @@ Le script récupère la révision gtadb.org épinglée et copie tuiles JPG et li
 
 Actualisez le garage uniquement lorsqu'OpenIV n'édite pas d'archive. Le scan inspecte `update\x64\dlcpacks` et `mods\update\x64\dlcpacks` ; les copies modifiées sont prioritaires. Métadonnées temporaires supprimées ; inventaire synthétique dans `data\dlc-inventory.json`.
 
-```powershell
-npm run garage-photos
-npm run emblems
-```
+Le plugin met automatiquement en cache, en arrière-plan, les photos dont l'association pack/identifiant de spawn est vérifiée dans `data/garage-sources.json`. Ce premier téléchargement HTTPS nécessite Internet ; les fichiers sont ensuite servis depuis `%LOCALAPPDATA%\LSPDFRMobileCommand\data\garage-photos`. Sans Internet, le véhicule reste recherchable avec un placeholder et une actualisation ultérieure du catalogue retente les téléchargements. Node.js n'est pas nécessaire pour cette opération pendant le jeu. Les écussons sont extraits automatiquement des références LSPDFR ; les 25 visuels fournis restent le secours.
 
-Les photos sont issues des références de `data/garage-sources.json` ; les photos peuvent être approuvées ou importées localement. Les écussons officiels sont fournis dans `data/garage-emblems/` et maintenus dans Git par le développeur. Aucun import de logo n'est demandé aux joueurs. Les anciens imports restent lisibles si aucun écusson fourni ne correspond. Un modèle sans photo reste recherchable. Respectez les droits de redistribution des assets GTA et tiers.
+Les photos proviennent des sources et crédits listés dans `docs/garage-photo-sources.md` ; les photos peuvent être importées localement si une source exacte manque. Aucun import de logo n'est demandé aux joueurs. Un modèle sans photo reste recherchable. Respectez les droits de redistribution des assets GTA et tiers.
 
 ## Développement en jeu
 

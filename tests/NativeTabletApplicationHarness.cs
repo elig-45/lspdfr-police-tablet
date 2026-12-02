@@ -72,7 +72,6 @@ internal static class NativeTabletApplicationHarness
             Directory.CreateDirectory(Path.Combine(localData, "map"));
             Directory.CreateDirectory(localData);
             File.WriteAllText(Path.Combine(content, "data", "garage-sources.json"), "{\"packs\":{},\"photoCandidates\":{},\"agencyCandidates\":{\"lspd\":{\"image\":\"lspd-review.webp\",\"source\":\"Fixture\",\"credit\":\"Source\"}}}", new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(localData, "garage-emblems", "lspd-review.webp"), "fixture image", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(content, "web", "index.html"), "tablet home", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(content, "web", "tablet", "index.html"), "tablet ui", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(content, "web", "vendor", "leaflet.js"), "leaflet", new UTF8Encoding(false));
@@ -147,9 +146,9 @@ internal static class NativeTabletApplicationHarness
             Require(status == 400, "An out-of-bounds waypoint was accepted.");
 
             response = Request(port, "POST", "/api/catalog/media-review", "application/json", Json("{\"kind\":\"agency\",\"id\":\"lspd\",\"decision\":\"approved\"}"), out status);
-            Require(status == 200 && response.Contains("saved"), "Agency visual approval did not persist.");
+            Require(status == 404 && response.Contains("Aucun visuel"), "An unverified agency logo candidate must not be offered for approval or import.");
             response = Request(port, "GET", "/api/catalog", null, null, out status);
-            Require(status == 200 && response.Contains("\"state\":\"approved\""), "Approved catalog visual was not returned after cache invalidation.");
+            Require(status == 200 && response.Contains("\"state\":\"missing\""), "An agency without an exact texture or bundled emblem must remain a placeholder.");
 
             byte[] photo;
             using (Bitmap bitmap = new Bitmap(24, 16))

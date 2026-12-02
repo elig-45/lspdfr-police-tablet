@@ -52,7 +52,10 @@ namespace LSPDFRMobileCommandBridge
             webRoot = Path.Combine(contentRoot, "web");
             tileRoot = Path.Combine(dataRoot, "map-tiles");
             mapFile = Path.Combine(dataRoot, "map", "map.json");
-            catalog = new NativeVehicleCatalog(gameRoot, dataRoot, contentRoot);
+            catalog = new NativeVehicleCatalog(gameRoot, dataRoot, contentRoot, coordinator.Log, delegate
+            {
+                coordinator.Broadcast("catalog", new Dictionary<string, object> { { "mediaUpdated", true } });
+            });
             mapBuilder = new NativeGameMapBuilder(gameRoot, dataRoot, contentRoot, coordinator.Log, coordinator.NotifyMapUpdated);
             foreach (string directory in new[] { dataRoot, Path.Combine(dataRoot, "captures"), Path.Combine(dataRoot, "logs"), Path.GetDirectoryName(mapFile) })
                 Directory.CreateDirectory(directory);

@@ -82,13 +82,20 @@ function resolveAgencyEmblem(id, dataPath) {
 }
 
 function agencyVisual(agency, dataPath, decisions) {
+  const nativeTexture = String(agency.emblemDictionary || '').toLowerCase() + '#' +
+    String(agency.emblemTextureName || '').toLowerCase();
+  // dia_security is a full prop/texture atlas (keys and handcuffs), not a crest.
+  // Keep the exact LSPDFR reference in the cache, but render the versioned SASPA crest.
+  const standaloneBadge = nativeTexture !== 'dia_security#dia_security';
+  if (standaloneBadge && agency.emblemUrl === '/emblems/' + agency.id + '.webp' &&
+      fs.existsSync(path.join(dataPath, 'emblems', agency.id + '.webp'))) {
+    return { state: 'approved', image: agency.emblemUrl, credit: 'Texture LSPDFR locale' };
+  }
   const emblem = resolveAgencyEmblem(agency.id, dataPath);
   if (emblem) {
     return { state: 'approved', image: '/garage-emblems/' + agency.id + '.webp', credit: emblem.bundled ? 'Écusson fourni' : 'Image importée' };
   }
-  const candidate = sources.agencyCandidates[agency.id];
-  const verified = candidate && agency.emblemUrl === candidate.image ? candidate : null;
-  return reviewVisual(verified, decisions['agency:' + agency.id]);
+  return { state: 'missing' };
 }
 
 function buildFleet(catalog, dataPath) {

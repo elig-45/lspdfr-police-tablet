@@ -98,12 +98,9 @@ The script performs a sparse checkout of the pinned gtadb.org revision and copie
 
 Refresh the garage catalog only when OpenIV is not editing archives. The scan inspects `update\x64\dlcpacks` and `mods\update\x64\dlcpacks`, prioritizing the modded copy for identical archive paths. Temporary metadata is removed and the summarized inventory is stored as `data\dlc-inventory.json`. Available loadouts, agencies and DLC vehicles depend on the local setup.
 
-```powershell
-npm run garage-photos
-npm run emblems
-```
+The plugin automatically caches pack photos whose pack/spawn-ID mapping is verified in `data/garage-sources.json`. This first HTTPS download requires Internet access; files are then served from `%LOCALAPPDATA%\LSPDFRMobileCommand\data\garage-photos`. Offline, the model remains searchable with a placeholder, and a later catalog refresh retries the downloads. Node.js is not needed for this during gameplay. Agency emblems are extracted automatically from LSPDFR texture references; the 25 bundled emblems remain the fallback.
 
-The photo tool reads references in `data/garage-sources.json` and downloads missing files. Only approved/imported photos are shown; a missing photo does not prevent model lookup. Official emblems are shipped from `data/garage-emblems/`; players do not import logos. Legacy imported emblems remain readable if no bundled emblem exists. Maintainers add or replace the corresponding agency-ID WebP in the repository. Visual decisions remain in local app data. Do not redistribute third-party images or extracted game assets without the necessary rights.
+Photo sources and credits are listed in `docs/garage-photo-sources.md`; a local photo can be added when no exact source is available. Players are not asked to import agency logos. A vehicle without a photo remains searchable. Do not redistribute third-party images or extracted game assets without the necessary rights.
 
 ## Develop during a game session
 
