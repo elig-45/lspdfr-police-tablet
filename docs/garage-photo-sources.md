@@ -1,6 +1,6 @@
 # Police Garage photo sources
 
-The garage uses screenshots from the installed pack's own gallery only when the image was matched to both a spawn ID and its pack. Images are cached under `%LOCALAPPDATA%\LSPDFRMobileCommand\data\garage-photos`; the repository stores source URLs and credits, not redistributable copies.
+The garage uses screenshots from the installed pack's own gallery only when the image was matched to both a spawn ID and its pack. The native plugin downloads missing verified sources in the background over HTTPS and caches them under `%LOCALAPPDATA%\LSPDFRMobileCommand\data\garage-photos`; the repository stores source URLs and credits, not redistributable copies. If a source is unavailable, the vehicle remains searchable and its card shows the missing-photo placeholder.
 
 ## Verified mappings
 

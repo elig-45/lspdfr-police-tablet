@@ -36,6 +36,14 @@ internal static class NativeVehicleCatalogHarness
         string local = Path.Combine(root, "local", "data");
         try
         {
+            Require(NativeVehicleCatalog.IsAllowedVehiclePhotoUrl("https://img.gta5-mods.com/q75-w650/images/verified.jpg"), "Verified photo CDN HTTPS URLs must be eligible for background caching.");
+            Require(!NativeVehicleCatalog.IsAllowedVehiclePhotoUrl("http://img.gta5-mods.com/images/photo.jpg") &&
+                !NativeVehicleCatalog.IsAllowedVehiclePhotoUrl("https://example.com/photo.jpg") &&
+                !NativeVehicleCatalog.IsAllowedVehiclePhotoUrl("https://user@img.gta5-mods.com/photo.jpg") &&
+                !NativeVehicleCatalog.IsAllowedVehiclePhotoUrl("https://img.gta5-mods.com:444/photo.jpg"), "Photo caching must reject insecure, untrusted or non-standard source URLs.");
+            Require(NativeVehicleCatalog.PhotoExtension(new byte[] { 0xff, 0xd8, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, "image/jpeg") == ".jpg" &&
+                NativeVehicleCatalog.PhotoExtension(new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0 }, "image/webp") == ".png" &&
+                NativeVehicleCatalog.PhotoExtension(Encoding.ASCII.GetBytes("not an image"), "image/jpeg") == null, "Cached image type must match its file signature.");
             Directory.CreateDirectory(Path.Combine(game, "lspdfr", "data"));
             Directory.CreateDirectory(Path.Combine(content, "data", "garage-emblems"));
             Directory.CreateDirectory(Path.Combine(local, "emblems"));
