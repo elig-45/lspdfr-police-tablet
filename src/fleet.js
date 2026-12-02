@@ -74,7 +74,12 @@ function resolveAgencyEmblem(id, dataPath) {
 }
 
 function agencyVisual(agency, dataPath, decisions) {
-  if (agency.emblemUrl === '/emblems/' + agency.id + '.webp' &&
+  const nativeTexture = String(agency.emblemDictionary || '').toLowerCase() + '#' +
+    String(agency.emblemTextureName || '').toLowerCase();
+  // dia_security is a full prop/texture atlas (keys and handcuffs), not a crest.
+  // Keep the exact LSPDFR reference in the cache, but render the versioned SASPA crest.
+  const standaloneBadge = nativeTexture !== 'dia_security#dia_security';
+  if (standaloneBadge && agency.emblemUrl === '/emblems/' + agency.id + '.webp' &&
       fs.existsSync(path.join(dataPath, 'emblems', agency.id + '.webp'))) {
     return { state: 'approved', image: agency.emblemUrl, credit: 'Texture LSPDFR locale' };
   }

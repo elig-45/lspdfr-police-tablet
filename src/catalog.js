@@ -392,7 +392,10 @@ function scanWithCachedDlc(gamePath, dataPath) {
 function nativeEmblemReference(agency) {
   const dictionary = String(agency.emblemDictionary || '').toLowerCase();
   const textureName = String(agency.emblemTextureName || '').toLowerCase();
-  if (!/^[a-z0-9_-]{1,128}$/.test(dictionary) || !/^[a-z0-9_-]{1,128}$/.test(textureName)) return null;
+  // GTA resource names can contain '+' (for example interior dictionaries).
+  // Keep the accepted alphabet narrow because both values become filesystem paths.
+  const validResourceName = value => /^[a-z0-9_+.-]{1,128}$/.test(value) && value !== '.' && value !== '..';
+  if (!validResourceName(dictionary) || !validResourceName(textureName)) return null;
   return { dictionary, textureName };
 }
 

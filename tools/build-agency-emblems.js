@@ -40,6 +40,21 @@ function findFile(root, filename) {
   return null;
 }
 
+function exactTextureCandidates(entries, gamePath, ref) {
+  return entries.filter(entry => {
+    const resource = String(entry.key || '').replace(/\\/g, '/').toLowerCase();
+    const archive = entry.archive && entry.archive.path;
+    if (!archive || !fs.existsSync(archive)) return false;
+    const relative = path.relative(gamePath, path.resolve(archive));
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return false;
+    const source = path.posix.basename(resource).split('#');
+    const extension = path.posix.extname(source[0]);
+    const basename = path.posix.basename(source[0], extension);
+    return source.length === 2 && ['.ytd', '.ydd', '.ydr', '.yft'].includes(extension) &&
+      basename === ref.dictionary && source[1] === ref.textureName;
+  });
+}
+
 async function rage(rageExe, gamePath, keyCache, args) {
   return execFileAsync(rageExe, args, {
     cwd: PROJECT_DIR,
@@ -54,7 +69,7 @@ async function rage(rageExe, gamePath, keyCache, args) {
   });
 }
 
-async function exportTexture(rageExe, gamePath, keyCache, scaleformArchive, workRoot, ref) {
+async function exportTexture(rageExe, gamePath, keyCache, scaleformArchive, workRoot, ref, scaleformSourceArchive) {
   const output = path.join(workRoot, 'textures', ref.dictionary, ref.textureName);
   fs.mkdirSync(output, { recursive: true });
   if (scaleformArchive) {
@@ -63,7 +78,12 @@ async function exportTexture(rageExe, gamePath, keyCache, scaleformArchive, work
         'textures', scaleformArchive, ref.dictionary + '.ytd', '--output', output, '--format', 'webp', '--no-update-check'
       ]);
       const file = findFile(output, ref.textureName + '.webp');
-      if (file) return file;
+      if (file) return {
+        imagePath: file,
+        resourceKey: 'x64/data/cdimages/scaleform_generic.rpf//' + ref.dictionary + '.ytd#' + ref.textureName,
+        archive: scaleformSourceArchive || 'scaleform_generic.rpf',
+        itemId: null
+      };
     } catch (_) {}
   }
   // Existing vehicle-preview index: exact dictionary + texture only. Never index the whole game here.
@@ -71,29 +91,40 @@ async function exportTexture(rageExe, gamePath, keyCache, scaleformArchive, work
   const key = findFile(keyCache, 'gtav_aes_key.dat');
   if (!key || !fs.existsSync(db)) return null;
   const keys = path.dirname(key);
-  const search = await rage(rageExe, gamePath, keyCache, [
-    'catalog', 'search', '--kind', 'texture', ref.textureName,
-    '--db', db, '--keys', keys, '--json', '--no-update-check'
-  ]);
-  const start = search.stdout.indexOf('{');
-  if (start < 0) return null;
-  const candidates = (JSON.parse(search.stdout.slice(start)).results || []).filter(entry => {
-    const resource = String(entry.key || '').replace(/\\/g, '/').toLowerCase();
-    const archive = entry.archive && entry.archive.path;
-    if (!archive || !fs.existsSync(archive)) return false;
-    const relative = path.relative(gamePath, path.resolve(archive));
-    return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative) &&
-      path.posix.basename(resource) === ref.dictionary + '.ytd#' + ref.textureName;
-  });
+  const queries = [[ref.dictionary, ref.textureName], [ref.textureName]];
+  let candidates = [];
+  for (const terms of queries) {
+    let search;
+    try {
+      search = await rage(rageExe, gamePath, keyCache, [
+        'catalog', 'search', '--kind', 'texture', ...terms,
+        '--db', db, '--keys', keys, '--json', '--limit', '20000', '--no-update-check'
+      ]);
+    } catch (error) {
+      if (terms.length === 1) throw error;
+      continue;
+    }
+    const start = search.stdout.indexOf('{');
+    if (start < 0) continue;
+    const results = JSON.parse(search.stdout.slice(start)).results || [];
+    candidates = exactTextureCandidates(results, gamePath, ref);
+    if (candidates.length) break;
+  }
   const selected = candidates.find(entry => entry.winner === true) || (candidates.length === 1 ? candidates[0] : null);
   if (!selected) return null;
+  const resourceKey = String(selected.key || '').replace(/\\/g, '/');
+  const sourcePart = resourceKey.split('#')[0];
+  const extension = path.posix.extname(sourcePart);
+  const resourceName = path.posix.basename(sourcePart);
+  if (path.posix.basename(resourceName, extension).toLowerCase() !== ref.dictionary) return null;
   const indexed = path.join(workRoot, 'indexed', ref.dictionary, ref.textureName);
   fs.mkdirSync(indexed, { recursive: true });
   await rage(rageExe, gamePath, keyCache, ['catalog', 'get', String(selected.id), '--db', db, '--keys', keys, '--output', indexed, '--no-update-check']);
-  const dictionary = findFile(indexed, ref.dictionary + '.ytd');
+  const dictionary = findFile(indexed, resourceName);
   if (!dictionary) return null;
   await rage(rageExe, gamePath, keyCache, ['textures', dictionary, '--output', output, '--format', 'webp', '--no-update-check']);
-  return findFile(output, ref.textureName + '.webp');
+  const imagePath = findFile(output, ref.textureName + '.webp');
+  return imagePath ? { imagePath, resourceKey, archive: selected.archive.path, itemId: selected.id } : null;
 }
 
 async function main() {
@@ -130,8 +161,10 @@ async function main() {
       if (!ref) continue;
       try {
         const key = ref.dictionary + '#' + ref.textureName;
-        if (!exportedTextures.has(key)) exportedTextures.set(key, await exportTexture(rageExe, gamePath, keyCache, scaleformArchive, workRoot, ref));
-        const imagePath = exportedTextures.get(key);
+        if (!exportedTextures.has(key)) exportedTextures.set(key,
+          await exportTexture(rageExe, gamePath, keyCache, scaleformArchive, workRoot, ref, updateRpf));
+        const exported = exportedTextures.get(key);
+        const imagePath = exported && exported.imagePath;
         if (!imagePath || !fs.existsSync(imagePath)) throw new Error('image source absente');
         const imageBuffer = fs.readFileSync(imagePath);
         const metadata = await sharp(imageBuffer).metadata();
@@ -139,7 +172,9 @@ async function main() {
         const outputName = agency.id.replace(/[^a-z0-9_-]/gi, '_') + '.webp';
         const outputPath = path.join(EMBLEM_DIR, outputName);
         fs.writeFileSync(outputPath, imageBuffer);
-        entries.push({ agencyId: agency.id, agencyName: agency.name, dictionary: ref.dictionary, textureName: ref.textureName, file: outputName });
+        entries.push({ agencyId: agency.id, agencyName: agency.name, dictionary: ref.dictionary,
+          textureName: ref.textureName, resourceKey: exported.resourceKey, archive: exported.archive,
+          itemId: exported.itemId, file: outputName });
       } catch (error) {
         warnings.push(agency.id + ': ' + error.message);
       }
@@ -171,7 +206,11 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  process.stderr.write('Échec export des écussons locaux: ' + (error.stack || error.message) + '\n');
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch(error => {
+    process.stderr.write('Échec export des écussons locaux: ' + (error.stack || error.message) + '\n');
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { exactTextureCandidates };
