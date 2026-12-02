@@ -47,7 +47,7 @@ function assetFor(agency) {
   if (agency.badgeModel === 'prop_fib_badge') return { kind: 'badge', model: 'prop_fib_badge' };
   if (emblemDictionary === 'web_lossantospolicedept') return { kind: 'texture', name: emblemDictionary };
   if (emblemDictionary === 'web_doa') return { kind: 'texture', name: emblemDictionary };
-  if (emblemDictionary === 'dia_police') return { kind: 'texture', name: emblemDictionary };
+  if (emblemDictionary === 'dia_police' && /^lssd(?:_|$)/.test(agencyId)) return { kind: 'texture', name: emblemDictionary };
   if (shortName === 'NOOSE') return { kind: 'texture', name: 'web_nationalofficeofsecurityenforcement' };
   if (shortName === 'LSPD' && agencyId.startsWith('lspd_')) return { kind: 'texture', name: 'web_lossantospolicedept' };
   if (shortName === 'LSSD' && agencyId.startsWith('lssd_')) return { kind: 'texture', name: 'dia_police' };
@@ -172,7 +172,7 @@ async function main() {
     process.stdout.write('Écussons locaux exportés: ' + entries.length + '/' + parsed.agencies.length + '\n');
     for (const warning of warnings) process.stdout.write('Avertissement: ' + warning + '\n');
     const withoutAssets = parsed.agencies.filter(agency => !entries.some(entry => entry.agencyId === agency.id));
-    if (withoutAssets.length) process.stdout.write('Initiales conservées faute d’image d’agence vérifiée: ' + withoutAssets.map(agency => agency.shortName).join(', ') + '\n');
+    if (withoutAssets.length) process.stdout.write('Agences sans écusson vérifié: ' + withoutAssets.map(agency => agency.shortName).join(', ') + '\n');
   } finally {
     const target = path.resolve(workRoot);
     if (target.startsWith(BOUNDSAFE) && fs.existsSync(target)) {

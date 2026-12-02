@@ -1,21 +1,17 @@
 'use strict';
 
-const icons = {
-  home: 'M3 11 12 3l9 8v10h-6v-6H9v6H3z',
-  radio: 'M8 7h8v14H8zM10 7V2m1 9h2m-2 4h2M4 8l-1-2m17 2 1-2',
-  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21v-2a7 7 0 0 1 7-5h2a7 7 0 0 1 7 5v2z',
-  computer: 'M4 3h16v13H4zM2 21h20M9 16v5m6-5v5',
-  map: 'm2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17',
-  car: 'm4 13 2-6h12l2 6v6H4zM5 13h14M7 16h1m8 0h1M6 19v2m12-2v2',
-  medical: 'M3 5h12v12H3zm12 5h4l3 4v3h-7M6 17v2m13-2v2M9 8v6m-3-3h6',
-  fire: 'M12 2c1 5 7 6 7 12a7 7 0 0 1-14 0c0-3 2-5 4-7 0 3 2 4 2 4 2-2 2-5 1-9z',
-  spikes: 'M2 19h20M3 19l3-9 3 9m0 0 3-9 3 9m0 0 3-9 3 9',
-  barrier: 'M3 8h18v7H3zM6 15v6m12-6v6M5 15l6-7m1 7 6-7',
-  call: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2ZM5 17h14l-2-3V9a5 5 0 0 0-10 0v5zM12 2v2'
+const dispatchIcons = {
+  'dispatch.code2': 'car-emergency',
+  'dispatch.code3': 'alarm-light',
+  'dispatch.k9': 'paw',
+  'dispatch.swat': 'shield-star-outline',
+  'dispatch.air': 'helicopter',
+  'dispatch.panic': 'alert',
+  'vehicle.repair': 'wrench'
 };
 
 function icon(name) {
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + icons[name] + '"/></svg>';
+  return '<svg class="tablet-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/tablet/icons.svg#' + name + '"/></svg>';
 }
 
 function make(tag, className, markup) {
@@ -41,24 +37,26 @@ async function startTablet() {
   nav.classList.add('tablet-navigation');
   nav.replaceChildren();
   const sections = [
-    ['dispatch', 'Intervention', 'Dispatch et renforts', 'radio'],
-    ['control', 'Contrôle', 'Individu et véhicule', 'person'],
-    ['map', 'Carte', 'Position et unités', 'map'],
-    ['garage', 'Garage', 'Flotte de service', 'car'],
-    ['callouts', 'Appels', 'Interventions radio', 'call']
+    ['dispatch', 'Intervention', 'radio-handheld'],
+    ['control', 'Contrôle', 'card-account-details-outline'],
+    ['map', 'Carte', 'map-outline'],
+    ['garage', 'Garage', 'car-estate'],
+    ['callouts', 'Appels', 'clipboard-text-outline']
   ];
-  for (const [id, label, description, glyph] of sections) {
+  for (const [id, label, glyph] of sections) {
     const tab = make('button', 'tab' + (id === 'dispatch' ? ' is-active' : ''), icon(glyph) +
-      '<span><strong>' + label + '</strong><small>' + description + '</small></span>');
+      '<span>' + label + '</span>');
     tab.dataset.tab = id;
     nav.append(tab);
   }
-  nav.prepend(make('div', 'mdt-nav-label', 'Bureau de patrouille'));
   const tabs = [...nav.querySelectorAll('.tab')];
   const navigate = (id) => tabs.find(tab => tab.dataset.tab === id)?.click();
   const header = app.querySelector('.topbar');
-  header.prepend(make('div', 'tablet-wordmark', `<span class="tablet-brand-seal">${icon('radio')}</span>
-    <div><strong><em>LSPDFR</em> Police Tablet</strong><small>GTA V Legacy · Terminal de patrouille</small></div>`));
+  const department = at('agency-header-name');
+  department.textContent = 'Los Santos Police Department';
+  department.after(make('span', 'tablet-product', 'LSPDFR Police Tablet'));
+  at('top-agency-logo').replaceChildren();
+  at('settings-button').innerHTML = icon('information-outline');
   header.querySelector('.top-brand').after(make('a', 'tablet-classic', 'Vue classique'));
   header.querySelector('.tablet-classic').href = '/';
 
@@ -67,25 +65,19 @@ async function startTablet() {
   dispatchHeading.querySelector('h1').textContent = 'Intervention';
   const grid = dispatch.querySelector('.dispatch-grid');
   const original = Object.fromEntries([...grid.querySelectorAll('[data-action]')].map(button => [button.dataset.action, button]));
-  function action(id, title, caption) {
+  function action(id, title, caption, glyph = dispatchIcons[id]) {
     const button = original[id].cloneNode(true);
     if (title) button.querySelector('.button-title').textContent = title;
     if (caption) button.querySelector('.button-caption').textContent = caption;
+    button.querySelector('.dispatch-glyph').innerHTML = icon(glyph);
     return button;
   }
-  function shortcut(id, title, glyph) {
-    const button = make('button', 'tablet-shortcut', '<span class="tablet-action-icon">' + icon(glyph) +
-      '</span><strong>' + title + '</strong>');
-    button.addEventListener('click', () => navigate(id));
-    return button;
-  }
-  const panic = () => action('dispatch.panic', 'PANIC');
-  const repair = () => action('vehicle.repair', 'Fix and clean');
+  const panic = () => action('dispatch.panic', 'Appel de détresse', 'Renfort immédiat');
+  const repair = () => action('vehicle.repair', 'Réparer et nettoyer', 'Véhicule de service');
   function service(id, title, caption, glyph, inPursuit = false) {
-    const button = action('dispatch.air', title, caption);
+    const button = action('dispatch.air', title, caption, glyph);
     button.dataset.action = 'dispatch.' + id;
     if (inPursuit) button.dataset.pursuitService = 'true';
-    button.querySelector('.dispatch-glyph').innerHTML = icon(glyph);
     button.disabled = true;
     return button;
   }
@@ -127,11 +119,11 @@ async function startTablet() {
   }
   grid.replaceChildren(
     commandGroup('Unités de patrouille', action('dispatch.code2', 'Renfort local', 'Code 2'),
-      action('dispatch.code3', 'Renfort urgent', 'Code 3'), service('state', 'Renfort d’État', 'Patrouille d’État', 'car')),
+      action('dispatch.code3', 'Renfort urgent', 'Code 3'), service('state', 'Renfort d’État', 'Patrouille d’État', 'car-emergency')),
     commandGroup('Appui', action('dispatch.air', 'Hélicoptère', 'Appui aérien'),
       action('dispatch.swat', 'SWAT / NOOSE'), action('dispatch.k9', 'Renfort K9', 'Contrôle routier')),
-    commandGroup('Secours et véhicule', service('ambulance', 'Ambulance', 'Secours médicaux', 'medical'),
-      service('fire', 'Pompiers', 'Service incendie', 'fire'), repair())
+    commandGroup('Secours et véhicule', service('ambulance', 'Ambulance', 'Secours médicaux', 'ambulance'),
+      service('fire', 'Pompiers', 'Service incendie', 'fire-truck'), repair())
   );
   const pursuit = make('section', 'mdt-radio-groups is-hidden', `
     <dl class="tablet-telemetry">
@@ -143,8 +135,8 @@ async function startTablet() {
   actionBody.append(pursuit);
   pursuit.append(
     commandGroup('Unités engagées', action('dispatch.code3', 'Renfort poursuite'), action('dispatch.air', 'Hélicoptère')),
-    commandGroup('Interception', service('spikes', 'Hérisson', 'Ultimate Backup', 'spikes', true),
-      service('roadblock', 'Barrage', 'Ultimate Backup', 'barrier', true))
+    commandGroup('Interception', service('spikes', 'Hérisson', 'Ultimate Backup', 'road-variant', true),
+      service('roadblock', 'Barrage', 'Ultimate Backup', 'wall', true))
   );
   document.addEventListener('terminal:result', ({ detail }) => {
     if (!detail.action?.startsWith('dispatch.') && detail.action !== 'callout.start') return;
@@ -173,7 +165,7 @@ async function startTablet() {
       <div class="subject-identity">
         <figure class="subject-photo">
           <div class="subject-photo-frame"><img id="subject-photo" class="is-hidden" alt="Portrait de l’individu contrôlé">
-          <div id="subject-photo-empty" class="subject-photo-empty">${icon('person')}<span>Aucune photo</span></div></div>
+          <div id="subject-photo-empty" class="subject-photo-empty">${icon('account-outline')}<span>Aucune photo</span></div></div>
           <button type="button" class="outline-button" id="subject-photo-add" disabled>Ajouter une photo</button>
           <input type="file" id="subject-photo-file" class="is-hidden" accept="image/*">
           <small id="subject-photo-error" role="status"></small>
@@ -190,10 +182,10 @@ async function startTablet() {
     </article>
     <div class="subject-actions"><h2>Actions de contrôle</h2><div class="tablet-integration-actions"></div></div>`);
   const directActions = [
-    ['inspect', 'Relever l’identité', 'person'], ['plate', 'Vérifier la plaque', 'car'],
-    ['cuff', 'Menotter', 'person'], ['exit', 'Faire sortir', 'car'],
-    ['alcohol', 'Indicateur d’alcool', 'radio'], ['drugs', 'Indicateur de stupéfiants', 'radio'],
-    ['release', 'Libérer', 'person']
+    ['inspect', 'Relever l’identité', 'id-card'], ['plate', 'Vérifier la plaque', 'car-outline'],
+    ['cuff', 'Menotter', 'lock-outline'], ['exit', 'Faire sortir', 'car-door'],
+    ['alcohol', 'Indicateur d’alcool', 'test-tube'], ['drugs', 'Indicateur de stupéfiants', 'test-tube'],
+    ['release', 'Libérer', 'lock-open-variant-outline']
   ];
   const controls = controlLayout.querySelector('.tablet-integration-actions');
   const controlGroups = [

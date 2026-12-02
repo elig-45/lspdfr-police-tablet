@@ -187,9 +187,18 @@
     return AGENCY_PALETTES.municipal;
   }
 
-  function setAgencyMark(target, agency, fallback) {
+  function tabletAgencyEmblem(agency) {
+    // Older exports assigned the Sheriff texture to every agency using dia_police.
+    if (agency?.emblemDictionary === 'dia_police' && !/^lssd(?:_|$)/.test(agency.id)) return null;
+    return agency?.emblemUrl;
+  }
+
+  function setAgencyMark(target, agency, fallback, tablet) {
+    const imageUrl = tablet ? tabletAgencyEmblem(agency) : agency?.emblemUrl;
+    const textFallback = tablet ? '' : agency ? agencyMarkText(agency) : fallback;
+    if (target.dataset.displayedMark === (imageUrl || textFallback)) return;
+    target.dataset.displayedMark = imageUrl || textFallback;
     target.replaceChildren();
-    const imageUrl = agency && agency.emblemUrl;
     target.classList.toggle('has-emblem', !!imageUrl);
     if (imageUrl) {
       const image = document.createElement('img');
@@ -199,10 +208,10 @@
       image.onerror = () => {
         image.remove();
         target.classList.remove('has-emblem');
-        target.textContent = agencyMarkText(agency);
+        target.textContent = textFallback;
       };
       target.appendChild(image);
-    } else target.textContent = agency ? agencyMarkText(agency) : fallback;
+    } else target.textContent = textFallback;
   }
 
   function agencyMarkText(agency) {
@@ -214,6 +223,8 @@
 
   function updateAgencyBranding(game, connected, onDuty) {
     const agency = activeAgencyProfile(game, onDuty);
+    const tablet = document.body.classList.contains('tablet-shell');
+    const department = agency || (tablet && state.catalog?.agencies?.find(item => item.id === 'lspd'));
     const palette = paletteForAgency(agency);
     const root = document.documentElement;
     root.dataset.agency = agency ? normalizeAgency(agency.id || agency.scriptName) : 'inactive';
@@ -230,16 +241,15 @@
 
     const shortName = agency ? (agency.shortName || agency.scriptName || agency.id) : '';
     el('agency-kicker').textContent = agency ? shortName + ' · En service' : connected ? 'Prise de service non démarrée' : 'En attente de connexion au jeu';
-    el('agency-header-name').textContent = agency ? agency.name : 'Poste de patrouille';
+    el('agency-header-name').textContent = department?.name || (tablet ? 'Los Santos Police Department' : 'Poste de patrouille');
     el('agency-product-name').textContent = agency ? 'Poste de patrouille mobile' : 'LSPDFR · Centre de dispatch mobile';
     el('dispatch-agency-kicker').textContent = agency ? shortName + ' · Dispatch' : connected ? 'Dispatch · Hors service' : 'Dispatch · En attente du jeu';
     el('garage-agency-kicker').textContent = agency ? shortName + ' · Parc automobile' : 'Parc automobile · Agences installées';
     el('map-agency-kicker').textContent = agency ? shortName + ' · Carte de patrouille' : 'San Andreas · Carte de patrouille';
     el('unit-label').textContent = agency ? shortName : connected ? 'Hors service' : '—';
     el('map-unit-name').textContent = agency ? agency.name : connected ? 'Hors service' : 'Hors ligne';
-    setAgencyMark(el('top-agency-logo'), agency, 'SA');
-    setAgencyMark(el('map-avatar'), agency, 'SA');
-    const tablet = document.body.classList.contains('tablet-shell');
+    setAgencyMark(el('top-agency-logo'), department, 'SA', tablet);
+    setAgencyMark(el('map-avatar'), agency, 'SA', tablet);
     const title = tablet ? 'LSPDFR Police Tablet' : 'Poste de patrouille LSPDFR';
     document.title = agency ? shortName + ' — ' + title : title;
   }
@@ -413,10 +423,11 @@
 
   function renderAgencyList(agencies) {
     const list = el('agency-list');
+    const tablet = document.body.classList.contains('tablet-shell');
     list.replaceChildren();
     const allButton = document.createElement('button');
     allButton.className = 'agency-item' + (state.selectedAgency === 'all' ? ' is-active' : '');
-    allButton.innerHTML = '<span class="agency-seal">ALL</span><span class="agency-copy"><strong>Toutes les agences</strong><small>' + (state.catalog.vehicles || []).length + ' entrées</small></span>';
+    allButton.innerHTML = (tablet ? '' : '<span class="agency-seal">ALL</span>') + '<span class="agency-copy"><strong>Toutes les agences</strong><small>' + (state.catalog.vehicles || []).length + ' entrées</small></span>';
     allButton.addEventListener('click', () => {
       state.selectedAgency = 'all';
       state.selectedVehicle = null;
@@ -428,10 +439,11 @@
       const button = document.createElement('button');
       button.className = 'agency-item' + (state.selectedAgency === agency.id ? ' is-active' : '');
       const count = (agency.vehicles || []).length;
-      const emblem = agency.emblemUrl
-        ? '<img class="agency-emblem" src="' + escapeHtml(agency.emblemUrl) + '" alt="" loading="lazy">'
-        : '<span class="agency-seal" title="Écusson absent des ressources locales">' + escapeHtml(agencyInitials(agency)) + '</span>';
-      const details = agency.emblemUrl ? 'ÉCUSSON LOCAL · ' + count + ' modèle(s)' : count + ' modèles';
+      const emblemUrl = tablet ? tabletAgencyEmblem(agency) : agency.emblemUrl;
+      const emblem = emblemUrl
+        ? '<img class="agency-emblem" src="' + escapeHtml(emblemUrl) + '" alt="" loading="lazy">'
+        : tablet ? '' : '<span class="agency-seal" title="Écusson absent des ressources locales">' + escapeHtml(agencyInitials(agency)) + '</span>';
+      const details = emblemUrl && !tablet ? 'ÉCUSSON LOCAL · ' + count + ' modèle(s)' : count + ' modèles';
       button.innerHTML = emblem + '<span class="agency-copy"><strong>' + escapeHtml(agency.name) + '</strong><small>' + escapeHtml(details) + '</small></span>';
       button.addEventListener('click', () => {
         state.selectedAgency = agency.id;

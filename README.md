@@ -87,7 +87,7 @@ Le catalogue RPF se rafraîchit avec le bouton **Actualiser** de Garage, uniquem
 
 Pour générer les aperçus du catalogue complet, lance `npm run vehicle-previews`. Le premier passage construit ou actualise l’index RAGE de toutes les archives locales, puis rend les modèles YFT trouvés et résout leurs textures depuis les ressources installées. L’index, les caches, les images et le manifeste sont stockés sous `%LOCALAPPDATA%\LSPDFRMobileCommand\data`; les véhicules sans modèle exact ou dont les textures restent incomplètes sont détaillés dans `previews\manifest.json`. L’index initial peut prendre plusieurs minutes; les passages suivants ne rescannent que les archives modifiées.
 
-Les écussons sont générés avec `npm run emblems`. Le script lit `agency.xml`, extrait uniquement les textures GTA correspondantes et rend le modèle de badge FIB défini dans cette installation. Les ressources d’origine ne sont jamais modifiées.
+Les écussons sont générés avec `npm run emblems`. Le script lit `agency.xml`, extrait les textures GTA vérifiées et rend le modèle de badge FIB défini dans cette installation. La tablette présente l’écusson du LSPD hors service et celui de l’agence active à la prise de service, lorsqu’il est disponible. Les agences sans écusson vérifié s’affichent sous leur nom. Les pictogrammes de l’interface proviennent de [Material Design Icons](https://pictogrammers.com/library/mdi/) et sont servis localement.
 
 Pour compiler le pont avec les références locales détectées :
 
