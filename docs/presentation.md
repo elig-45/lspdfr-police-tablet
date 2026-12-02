@@ -1,10 +1,10 @@
-# San Andreas · Terminal de patrouille
+# Patrol MDT · La tablette de patrouille pour LSPDFR
 
 > Prends ton service. Garde le dispatch à portée de main.
 
 ## Présentation courte
 
-San Andreas · Terminal de patrouille transforme une tablette en console de service pour GTA V Legacy et LSPDFR. Le terminal suit ton agence dès la prise de service, affiche ta position en direct et te permet de demander des renforts depuis ton Wi-Fi. Une poursuite fait apparaître la carte et les actions adaptées. Un contrôle routier ouvre l’accès à la fiche de l’individu et au renfort K9.
+Patrol MDT transforme une tablette en ordinateur embarqué pour GTA V Legacy et LSPDFR. Dès la prise de service, retrouve ton agence, ta position sur San Andreas et tes commandes radio sur un seul écran. Le journal te confirme ce que le jeu a reçu. Les commandes changent selon ta situation, du contrôle routier à la poursuite.
 
 ## Trois scènes pour présenter le projet
 
@@ -22,4 +22,4 @@ San Andreas · Terminal de patrouille transforme une tablette en console de serv
 
 ## Description GitHub
 
-Terminal web local GTA V Legacy / LSPDFR avec dispatch, carte en direct, contrôles et garage, conçu pour tablette.
+Patrol MDT · Tablette de patrouille GTA V Legacy / LSPDFR : dispatch, carte en direct, dossiers de contrôle et flotte.

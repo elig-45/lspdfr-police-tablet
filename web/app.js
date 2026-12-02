@@ -239,7 +239,9 @@
     el('map-unit-name').textContent = agency ? agency.name : connected ? 'Hors service' : 'Hors ligne';
     setAgencyMark(el('top-agency-logo'), agency, 'SA');
     setAgencyMark(el('map-avatar'), agency, 'SA');
-    document.title = agency ? shortName + ' · ' + agency.name + ' — Poste de patrouille' : 'Poste de patrouille LSPDFR';
+    const tablet = document.body.classList.contains('tablet-shell');
+    const title = tablet ? 'Patrol MDT · Tablette LSPDFR' : 'Poste de patrouille LSPDFR';
+    document.title = agency ? shortName + ' — ' + title : title;
   }
 
   function updateConnectionModal() {

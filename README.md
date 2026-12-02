@@ -1,6 +1,6 @@
-# San Andreas · Terminal de patrouille
+# Patrol MDT
 
-**Le dispatch de ta patrouille LSPDFR sur une tablette.** Lance une intervention, suis ta position sur la carte de San Andreas et consulte la fiche de la personne contrôlée depuis le navigateur.
+**La tablette de patrouille pour GTA V Legacy et LSPDFR.** Lance une intervention, suis ta position sur la carte de San Andreas et consulte la fiche de la personne contrôlée depuis le navigateur. MDT signifie *Mobile Data Terminal*, l’ordinateur embarqué d’une unité de patrouille.
 
 Panneau local pour piloter une session GTA V Legacy / LSPDFR depuis un navigateur sur le même réseau. Le serveur Node.js, les tuiles de carte et le secret du bridge restent sur le PC. Le plugin RAGE ne traite les commandes de jeu que dans un `GameFiber`.
 
@@ -9,7 +9,7 @@ Panneau local pour piloter une session GTA V Legacy / LSPDFR depuis un navigateu
 | Terminal tablette | `http://ADRESSE-DU-PC:8787/tablet/index.html` |
 | Terminal classique | `http://ADRESSE-DU-PC:8787/` |
 
-Dans la vue tablette, le panneau reprend l’écusson local et la couleur du service quand LSPDFR signale une agence active. Le renfort K9 apparaît seulement pendant un contrôle routier LSPDFR. Le rouge signale le bouton d’urgence et l’état de poursuite.
+Dans la vue tablette, Intervention réunit la carte active, le journal des réponses radio et les commandes classées par service. Le panneau reprend l’écusson local et la couleur du service quand LSPDFR signale une agence active. Le renfort K9 apparaît seulement pendant un contrôle routier LSPDFR. Le rouge signale le bouton d’urgence et l’état de poursuite.
 
 La [présentation du projet](docs/presentation.md) contient le texte promotionnel et un scénario de démonstration à filmer en jeu. Projet communautaire indépendant consacré à GTA V Legacy et LSPDFR.
 

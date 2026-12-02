@@ -41,19 +41,24 @@ async function startTablet() {
   nav.classList.add('tablet-navigation');
   nav.replaceChildren();
   const sections = [
-    ['dispatch', 'Intervention', 'home'], ['control', 'Contrôle', 'person'],
-    ['map', 'Carte', 'map'], ['garage', 'Garage', 'car'], ['callouts', 'Appels', 'call']
+    ['dispatch', 'Intervention', 'Dispatch et renforts', 'radio'],
+    ['control', 'Contrôle', 'Individu et véhicule', 'person'],
+    ['map', 'Carte', 'Position et unités', 'map'],
+    ['garage', 'Garage', 'Flotte de service', 'car'],
+    ['callouts', 'Appels', 'Interventions radio', 'call']
   ];
-  for (const [id, label, glyph] of sections) {
-    const tab = make('button', 'tab' + (id === 'dispatch' ? ' is-active' : ''), icon(glyph) + '<span>' + label + '</span>');
+  for (const [id, label, description, glyph] of sections) {
+    const tab = make('button', 'tab' + (id === 'dispatch' ? ' is-active' : ''), icon(glyph) +
+      '<span><strong>' + label + '</strong><small>' + description + '</small></span>');
     tab.dataset.tab = id;
     nav.append(tab);
   }
+  nav.prepend(make('div', 'mdt-nav-label', 'Bureau de patrouille'));
   const tabs = [...nav.querySelectorAll('.tab')];
   const navigate = (id) => tabs.find(tab => tab.dataset.tab === id)?.click();
   const header = app.querySelector('.topbar');
   header.prepend(make('div', 'tablet-wordmark', `<span class="tablet-brand-seal">${icon('radio')}</span>
-    <div><small>San Andreas</small><strong>Terminal de patrouille</strong></div>`));
+    <div><strong>Patrol <em>MDT</em></strong><small>Tablette de patrouille · LSPDFR</small></div>`));
   header.querySelector('.top-brand').after(make('a', 'tablet-classic', 'Vue classique'));
   header.querySelector('.tablet-classic').href = '/';
 
@@ -86,37 +91,71 @@ async function startTablet() {
   }
   const dispatchTools = make('div', 'tablet-dispatch-tools', '');
   const dutyChip = dispatchHeading.querySelector('.duty-chip');
-  dispatchTools.append(action('dispatch.k9', 'Renfort K9', 'Contrôle routier'), dutyChip);
+  dispatchTools.append(dutyChip);
   dispatchHeading.append(dispatchTools);
 
-  grid.replaceChildren(
-    action('dispatch.code2', 'Renfort local', 'Code 2 · non urgent'),
-    service('state', 'Renfort d’État', 'Unité de patrouille d’État', 'car'), panic(),
-    action('dispatch.code3', 'Renfort urgent', 'Code 3'), action('dispatch.air', 'Appui aérien', 'Hélicoptère'),
-    action('dispatch.swat', 'SWAT / NOOSE'), service('ambulance', 'Ambulance', 'Secours médicaux', 'medical'),
-    service('fire', 'Pompiers', 'Service incendie', 'fire'), repair()
-  );
   const radioContext = dispatch.querySelector('.context-note');
   radioContext.querySelector('.eyebrow').textContent = 'Contexte radio';
   const contextValue = radioContext.querySelector('strong');
-  const pursuit = make('section', 'tablet-pursuit is-hidden', `
+  const workbench = make('div', 'mdt-workbench', `
+    <section class="mdt-operations">
+      <article class="mdt-map-card">
+        <header class="mdt-card-header"><h2>Situation terrain</h2><button type="button" class="outline-button" id="mdt-open-map">Ouvrir la carte</button></header>
+        <div id="tablet-minimap" aria-label="Carte opérationnelle"></div>
+      </article>
+      <section class="mdt-radio-log">
+        <header class="mdt-card-header"><h2>Journal radio</h2></header>
+        <p id="mdt-radio-empty">Les retours de dispatch apparaissent ici.</p>
+        <ol id="mdt-radio-events"></ol>
+      </section>
+    </section>
+    <aside class="mdt-action-tray">
+      <header class="mdt-card-header"><h2>Commandes radio</h2></header>
+      <div id="mdt-action-body"></div>
+      <div class="mdt-emergency"></div>
+    </aside>`);
+  grid.before(workbench);
+  at('mdt-open-map').addEventListener('click', () => navigate('map'));
+  workbench.querySelector('.mdt-emergency').append(panic());
+  const actionBody = at('mdt-action-body');
+  actionBody.append(grid);
+  grid.className = 'mdt-radio-groups';
+  function commandGroup(title, ...commands) {
+    const group = make('section', 'mdt-command-group', '<h3>' + title + '</h3><div></div>');
+    group.lastElementChild.append(...commands);
+    return group;
+  }
+  grid.replaceChildren(
+    commandGroup('Unités de patrouille', action('dispatch.code2', 'Renfort local', 'Code 2'),
+      action('dispatch.code3', 'Renfort urgent', 'Code 3'), service('state', 'Renfort d’État', 'Patrouille d’État', 'car')),
+    commandGroup('Appui', action('dispatch.air', 'Hélicoptère', 'Appui aérien'),
+      action('dispatch.swat', 'SWAT / NOOSE'), action('dispatch.k9', 'Renfort K9', 'Contrôle routier')),
+    commandGroup('Secours et véhicule', service('ambulance', 'Ambulance', 'Secours médicaux', 'medical'),
+      service('fire', 'Pompiers', 'Service incendie', 'fire'), repair())
+  );
+  const pursuit = make('section', 'mdt-radio-groups is-hidden', `
     <dl class="tablet-telemetry">
       <div><dt>Cible</dt><dd id="tablet-target">—</dd></div>
       <div><dt>Direction</dt><dd id="tablet-heading">—</dd></div>
       <div><dt>Distance</dt><dd id="tablet-distance">—</dd></div>
       <div><dt>Unités engagées</dt><dd id="tablet-units">—</dd></div>
-    </dl>
-    <div class="tablet-pursuit-layout">
-      <div id="tablet-minimap" aria-label="Carte de poursuite"></div>
-      <div class="tablet-pursuit-actions"></div>
-    </div>`);
-  grid.after(pursuit);
-  pursuit.querySelector('.tablet-pursuit-actions').append(
-    action('dispatch.code3', 'Renfort poursuite'), action('dispatch.air', 'Hélicoptère'),
-    service('spikes', 'Hérisson', 'Ultimate Backup', 'spikes', true),
-    service('roadblock', 'Barrage', 'Ultimate Backup', 'barrier', true),
-    panic(), shortcut('map', 'Carte', 'map')
+    </dl>`);
+  actionBody.append(pursuit);
+  pursuit.append(
+    commandGroup('Unités engagées', action('dispatch.code3', 'Renfort poursuite'), action('dispatch.air', 'Hélicoptère')),
+    commandGroup('Interception', service('spikes', 'Hérisson', 'Ultimate Backup', 'spikes', true),
+      service('roadblock', 'Barrage', 'Ultimate Backup', 'barrier', true))
   );
+  document.addEventListener('terminal:result', ({ detail }) => {
+    if (!detail.action?.startsWith('dispatch.') && detail.action !== 'callout.start') return;
+    const list = at('mdt-radio-events');
+    const entry = make('li', detail.ok ? '' : 'mdt-radio-error', '<time></time><span></span>');
+    entry.firstElementChild.textContent = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    entry.lastElementChild.textContent = detail.message || detail.error || 'Retour dispatch';
+    list.prepend(entry);
+    if (list.childElementCount > 4) list.lastElementChild.remove();
+    at('mdt-radio-empty').hidden = true;
+  });
 
   function panel(id, title, eyebrow) {
     const section = make('section', 'panel', '<div class="section-heading tablet-title"><div><p class="eyebrow">' +
@@ -157,6 +196,10 @@ async function startTablet() {
     ['release', 'Libérer', 'person']
   ];
   const controls = controlLayout.querySelector('.tablet-integration-actions');
+  const controlGroups = [
+    commandGroup('Documents'), commandGroup('Prise en charge'), commandGroup('Indicateurs Stop The Ped')
+  ];
+  controls.append(...controlGroups);
   for (const [command, label, glyph] of directActions) {
     const button = make('button', 'tablet-shortcut tablet-direct', '<span class="tablet-action-icon">' +
       icon(glyph) + '</span><strong>' + label + '</strong>');
@@ -165,7 +208,9 @@ async function startTablet() {
     button.addEventListener('click', () => document.dispatchEvent(new CustomEvent('terminal:command', {
       detail: { action: 'control.' + command, payload: { subjectId: latestStatus?.game?.controlTarget?.subjectId } }
     })));
-    controls.append(button);
+    const group = command === 'inspect' || command === 'plate' ? 0
+      : command === 'alcohol' || command === 'drugs' ? 2 : 1;
+    controlGroups[group].lastElementChild.append(button);
   }
   control.append(controlLayout);
 
@@ -404,15 +449,16 @@ async function startTablet() {
     applyControlRecord(detail.record);
   });
   at('panel-garage').querySelector('h1').textContent = 'Garage';
-  at('panel-callouts').querySelector('h1').textContent = 'Interventions radio';
+  const garageOptions = at('panel-garage').querySelector('.garage-options');
+  garageOptions.parentElement.append(garageOptions);
+  at('panel-callouts').querySelector('h1').textContent = 'Registre des appels';
 
   const mapStage = at('panel-map').querySelector('.map-stage');
   const mapLayout = mapStage.parentElement;
   let latestStatus;
   let lastTargetSnapshot = '';
   function placeMap() {
-    const preview = dispatch.classList.contains('is-active') && !pursuit.classList.contains('is-hidden') &&
-      latestStatus?.map?.available;
+    const preview = dispatch.classList.contains('is-active') && latestStatus?.map?.available;
     const destination = preview ? at('tablet-minimap') : mapLayout;
     if (mapStage.parentElement !== destination) destination.prepend(mapStage);
   }
