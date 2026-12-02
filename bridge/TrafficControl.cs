@@ -311,8 +311,9 @@ namespace LSPDFRMobileCommandBridge
         {
             Ped ped = Subject();
             if (ped == null) throw new InvalidOperationException("Aucun individu contrôlé à moins de 12 m.");
-            string id = ped.Handle.ToString();
-            if (action != "control.inspect" && !String.Equals(id, subjectId, StringComparison.Ordinal))
+            int requestedHandle;
+            bool hasRequestedHandle = Int32.TryParse(subjectId, out requestedHandle);
+            if (action != "control.inspect" && hasRequestedHandle && ped.Handle != requestedHandle)
                 throw new InvalidOperationException("Le sujet du contrôle a changé depuis l’affichage de la fiche. Actualise la fiche et réessaie.");
 
             var data = Describe(ped, action == "control.inspect");

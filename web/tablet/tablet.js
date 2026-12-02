@@ -260,7 +260,7 @@ async function startTablet() {
         </figure>
         <div class="subject-details">
           <h2 id="subject-name">Aucun individu sélectionné</h2>
-          <p id="control-hint">Relève l’identité d’un individu contrôlé à proximité.</p>
+          <p id="control-hint">Recherche une personne ou une plaque, ou sélectionne un contrôle actif en jeu.</p>
           <div id="subject-flags" class="subject-flags"></div>
           <dl id="control-record" class="tablet-record"></dl>
         </div>
@@ -285,9 +285,10 @@ async function startTablet() {
     const button = make('button', 'tablet-shortcut tablet-direct', icon(glyph) + '<strong>' + label + '</strong>');
     button.dataset.control = command;
     button.addEventListener('click', () => {
+      const target = controlActionTarget();
       const subjectId = controlActionSubjectId();
-      if (!subjectId) {
-        document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Aucune fiche d’identité active pour cet individu.' }));
+      if (!target || !subjectId) {
+        document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Aucun sujet de contrôle exploitable à proximité.' }));
         return;
       }
       document.dispatchEvent(new CustomEvent('terminal:command', {
@@ -324,21 +325,34 @@ async function startTablet() {
     const game = latestStatus?.game;
     return latestStatus?.gameConnected && game?.trafficControl ? game.controlTarget : null;
   }
+  function normalizeControlSubjectId(value) {
+    const raw = String(value ?? '').trim();
+    // Older LSPDFR modules publish entity handles as eight-character hex.
+    // The legacy command relay accepts decimal handles only.
+    if (/^[0-9a-f]{8}$/i.test(raw) && (/[a-f]/i.test(raw) || raw.startsWith('0'))) {
+      const handle = Number.parseInt(raw, 16);
+      return Number.isSafeInteger(handle) && handle >= 0 ? String(handle) : '';
+    }
+    return /^[0-9]{1,10}$/.test(raw) ? raw : '';
+  }
+  function controlActionTarget() {
+    const target = activeControlTarget();
+    if (target) return target;
+    const record = currentRecord;
+    return record?.subjectType === 'person' && normalizeControlSubjectId(record.subjectId) ? record : null;
+  }
   function controlActionSubjectId() {
     const target = activeControlTarget();
-    if (!target) return '';
-    const targetId = String(target.subjectId ?? '').trim();
-    if (/^[0-9]{1,10}$/.test(targetId)) return targetId;
+    const targetId = normalizeControlSubjectId(target?.subjectId);
+    if (targetId) return targetId;
 
-    // A status update can briefly omit the handle while the matching live
-    // identity record is already on screen. The game bridge revalidates it
-    // against the current stopped pedestrian before performing an action.
+    // The record may outlive a status update. The game bridge validates the
+    // handle against the current stopped pedestrian before performing an action.
     const record = currentRecord;
-    const recordId = String(record?.subjectId ?? '').trim();
-    return record?.subjectType !== 'vehicle' && /^[0-9]{1,10}$/.test(recordId) ? recordId : '';
+    return record?.subjectType === 'person' ? normalizeControlSubjectId(record.subjectId) : '';
   }
   function updateControlView() {
-    const hasTarget = Boolean(activeControlTarget()?.subjectId);
+    const hasTarget = Boolean(controlActionTarget());
     const hasLookup = currentRecord?.source === 'lspdfr-lookup';
     const hasRecord = hasTarget || hasLookup;
     const showLiveControl = hasRecord && !browseDuringControl;
@@ -624,7 +638,7 @@ async function startTablet() {
   showSearchResults();
   function updateControlButtons() {
     const game = latestStatus?.game;
-    const target = activeControlTarget();
+    const target = controlActionTarget();
     for (const button of controls.querySelectorAll('[data-control]')) {
       const command = button.dataset.control;
       const needsStp = command === 'alcohol' || command === 'drugs';
@@ -646,7 +660,7 @@ async function startTablet() {
     at('control-hint').textContent = target?.inVehicle ? 'Individu à bord de son véhicule.'
       : target ? 'Individu contrôlé à proximité.'
         : currentRecord?.subjectType === 'vehicle' ? 'Résultat de l’identification transmis par LSPDFR.'
-          : currentRecord?.source === 'lspdfr-lookup' ? 'Fiche issue d’une consultation LSPDFR.' : 'Relève l’identité d’un individu contrôlé à proximité.';
+          : currentRecord?.source === 'lspdfr-lookup' ? 'Fiche issue d’une consultation LSPDFR.' : 'Aucun contrôle actif.';
   }
   function applyControlRecord(record) {
     if (!record.subjectId) return;

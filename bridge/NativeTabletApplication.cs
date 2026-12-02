@@ -201,14 +201,13 @@ namespace LSPDFRMobileCommandBridge
                 if (action != "control.inspect")
                 {
                     string subjectId = StringValue(payload, "subjectId").Trim();
-                    if (String.IsNullOrEmpty(subjectId))
+                    if (!Regex.IsMatch(subjectId, "^[0-9]{1,10}$"))
                     {
                         Dictionary<string, object> liveTarget = GetValue(game, "controlTarget") as Dictionary<string, object>;
                         subjectId = StringValue(liveTarget, "subjectId").Trim();
                         if (Regex.IsMatch(subjectId, "^[0-9]{1,10}$")) payload["subjectId"] = subjectId;
+                        else payload.Remove("subjectId");
                     }
-                    if (!Regex.IsMatch(subjectId, "^[0-9]{1,10}$"))
-                        return Json(422, Error("Aucun individu actif identifié. Actualise la fiche de contrôle puis réessaie."));
                 }
             }
             if (action == "callout.start")
