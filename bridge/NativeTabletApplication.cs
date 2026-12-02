@@ -267,8 +267,17 @@ namespace LSPDFRMobileCommandBridge
                 { "requestedAt", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) }
             };
             if (action == "duty.start") command["gameSession"] = StringValue(game, "gameSession");
-            if (!bridge.TryEnqueue(command, action == "duty.start" || action == "callout.start", action == "map.waypoint"))
+            int spawnRetryMs;
+            if (!bridge.TryEnqueue(command, action == "duty.start" || action == "callout.start", action == "map.waypoint", out spawnRetryMs))
+            {
+                if (spawnRetryMs > 0)
+                    return Json(429, new Dictionary<string, object>
+                    {
+                        { "error", "Attends encore " + Math.Ceiling(spawnRetryMs / 1000d).ToString(CultureInfo.InvariantCulture) + " s avant le prochain spawn." },
+                        { "retryAfterMs", spawnRetryMs }
+                    });
                 return Json(409, Error(action == "duty.start" ? "Une prise de service est déjà demandée." : "Une intervention ou une poursuite est déjà en cours."));
+            }
             return Json(202, new Dictionary<string, object> { { "queued", true }, { "id", command["id"] } });
         }
 

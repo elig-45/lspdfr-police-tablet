@@ -30,6 +30,9 @@ Remplacez le chemin par celui de votre installation. Les fichiers compilés sont
 | `LSPDFRMobileCommandLspdfr.dll` | `Plugins\LSPDFR` | Adaptateur LSPDFR : agence, poursuites, renforts |
 | `LSPDFRMobileCommandLogic.dll` | Cache local via `bridge/publish-dev.ps1` | Logique remplaçable pendant le développement |
 | `web`, `data\garage-emblems`, `data\garage-sources.json`, `tools\rage.exe` | À côté de `LSPDFRMobileCommandBridge.dll` | Interface, visuels de secours et scan du catalogue |
+| `.env` | `Plugins` | Réglages du plugin, dont le délai anti-spam du garage |
+
+Le fichier `Plugins\.env` fourni règle le délai minimal entre deux apparitions à 3 secondes. Modifie `LSPDFR_TABLET_SPAWN_COOLDOWN_MS` en millisecondes (0 à 60000) ; `0` désactive le délai. Le réglage est lu au chargement du plugin RPH.
 
 Pour générer un ZIP sans écrire dans le dossier du jeu :
 

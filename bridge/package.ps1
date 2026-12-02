@@ -32,6 +32,7 @@ foreach ($required in @(
   (Join-Path $ProjectRoot 'web\vendor\leaflet.js'),
   (Join-Path $ProjectRoot 'data\garage-sources.json'),
   (Join-Path $ProjectRoot 'data\vanilla-emergency-vehicles.json'),
+  (Join-Path $PSScriptRoot '.env.example'),
   (Join-Path $ProjectRoot 'tools\rage.exe'),
   (Join-Path $ProjectRoot 'tools\third-party\RAGE-CLI-LICENSE')
 )) {
@@ -46,6 +47,7 @@ $LspdfrRoot = Join-Path $PluginRoot 'LSPDFR'
 New-Item -ItemType Directory -Force -Path $PluginRoot, $LspdfrRoot | Out-Null
 Copy-Item -LiteralPath (Join-Path $OutputRoot 'LSPDFRMobileCommandBridge.dll') -Destination $PluginRoot
 Copy-Item -LiteralPath (Join-Path $OutputRoot 'LSPDFRMobileCommandLspdfr.dll') -Destination $LspdfrRoot
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '.env.example') -Destination (Join-Path $PluginRoot '.env')
 Copy-Item -LiteralPath (Join-Path $ProjectRoot 'web') -Destination $PluginRoot -Recurse
 New-Item -ItemType Directory -Force -Path (Join-Path $PluginRoot 'data\garage-emblems'), (Join-Path $PluginRoot 'tools\third-party') | Out-Null
 Copy-Item -LiteralPath (Join-Path $ProjectRoot 'data\garage-sources.json') -Destination (Join-Path $PluginRoot 'data')
