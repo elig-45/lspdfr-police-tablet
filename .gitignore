@@ -1,0 +1,16 @@
+node_modules/
+build/
+data/app-config.json
+data/logs/
+data/map-tiles/
+data/captures/
+data/emblems/
+data/previews/
+data/map/source/
+.env
+.env.*
+config.json
+*.dll
+*.pdb
+*.log
+*.db

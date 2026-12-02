@@ -1,0 +1,72 @@
+param(
+  [string]$GameRoot = $env:GTA_ROOT,
+  [string]$SdkArchive = 'D:\Downloads\GTA V LSPDFR\RAGEPluginHook_1_130_1406_17682.zip',
+  [switch]$DevLogicOnly
+)
+$ErrorActionPreference = 'Stop'
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+$ReferenceDir = Join-Path $ProjectRoot 'build\references'
+$OutputDir = Join-Path $ProjectRoot 'build\out'
+if (-not $GameRoot) { $GameRoot = 'D:\Jeux\Epic Games\GTAV' }
+if (-not (Test-Path -LiteralPath (Join-Path $GameRoot 'plugins\LSPD First Response.dll'))) {
+  throw "LSPDFR assembly not found under the read-only game path: $GameRoot"
+}
+if (-not (Test-Path -LiteralPath $SdkArchive)) { throw "Local RPH SDK archive not found: $SdkArchive" }
+New-Item -ItemType Directory -Force -Path $ReferenceDir, $OutputDir | Out-Null
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($SdkArchive)
+try {
+  $entry = $zip.Entries | Where-Object { $_.Name -ieq 'RagePluginHookSDK.dll' } | Select-Object -First 1
+  if (-not $entry) { throw 'RagePluginHookSDK.dll is absent from the local SDK archive.' }
+  $sdkPath = Join-Path $ReferenceDir 'RagePluginHookSDK.dll'
+  [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $sdkPath, $true)
+} finally { $zip.Dispose() }
+
+$rphExe = Join-Path $GameRoot 'RAGEPluginHook.exe'
+$sdkFileVersion = (Get-Item -LiteralPath $sdkPath).VersionInfo.FileVersion
+if (Test-Path -LiteralPath $rphExe) {
+  $runtimeVersion = (Get-Item -LiteralPath $rphExe).VersionInfo.FileVersion
+  Write-Warning "SDK archive '$([IO.Path]::GetFileName($SdkArchive))' contains RagePluginHookSDK.dll FileVersion $sdkFileVersion; installed RPH runtime is $runtimeVersion. Build output stays in this workspace; in-game compatibility is unverified."
+}
+$cscCandidates = @(
+  "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
+  "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe",
+  'C:\Program Files\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\Roslyn\csc.exe'
+)
+$csc = $cscCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $csc) { throw 'C# compiler csc.exe was not found.' }
+$source = Join-Path $PSScriptRoot 'Main.cs'
+$assemblyInfo = Join-Path $PSScriptRoot 'AssemblyInfo.cs'
+$output = Join-Path $OutputDir 'LSPDFRMobileCommandBridge.dll'
+$lspdfrOutput = Join-Path $OutputDir 'LSPDFRMobileCommandLspdfr.dll'
+$devOutput = Join-Path $OutputDir 'LSPDFRMobileCommandLogic.dll'
+$references = @(
+  (Join-Path $ReferenceDir 'RagePluginHookSDK.dll'),
+  (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Web.Extensions.dll')
+)
+$references = $references | Where-Object { Test-Path -LiteralPath $_ }
+if (-not ($references | Where-Object { $_ -like '*System.Web.Extensions.dll' })) {
+  $references += (Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\System.Web.Extensions.dll')
+}
+$referenceArgs = $references | ForEach-Object { '/reference:' + $_ }
+$compileInputs = @($source)
+if (Test-Path -LiteralPath $assemblyInfo) { $compileInputs += $assemblyInfo }
+$lspdfrReference = '/reference:' + (Join-Path $GameRoot 'plugins\LSPD First Response.dll')
+$lspdfrEntryPoint = Join-Path $PSScriptRoot 'LspdfrEntryPoint.cs'
+$calloutCatalog = Join-Path $PSScriptRoot 'CalloutCatalog.cs'
+$trafficControl = Join-Path $PSScriptRoot 'TrafficControl.cs'
+if (-not $DevLogicOnly) {
+  & $csc /nologo /target:library /optimize+ /debug- /out:$output $referenceArgs $compileInputs
+  if ($LASTEXITCODE -ne 0) { throw "Bridge compilation failed with exit code $LASTEXITCODE" }
+  Write-Host "Built: $output"
+  $reloadHost = Join-Path $PSScriptRoot 'DevelopmentReload.cs'
+  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $compileInputs $lspdfrEntryPoint $calloutCatalog $trafficControl $reloadHost
+  if ($LASTEXITCODE -ne 0) { throw "LSPDFR bridge compilation failed with exit code $LASTEXITCODE" }
+  Write-Host "Built: $lspdfrOutput"
+}
+$reloadableLogic = Join-Path $PSScriptRoot 'ReloadableLogic.cs'
+& $csc /nologo /target:library /optimize+ /debug- '/define:LSPDFR_PLUGIN,RELOADABLE_MODULE' /out:$devOutput $referenceArgs $lspdfrReference $compileInputs $calloutCatalog $trafficControl $reloadableLogic
+if ($LASTEXITCODE -ne 0) { throw "Development module compilation failed with exit code $LASTEXITCODE" }
+Write-Host "Built: $devOutput"
+Write-Host 'No game files were changed or copied.'

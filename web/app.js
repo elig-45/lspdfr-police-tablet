@@ -1,0 +1,907 @@
+'use strict';
+
+(function () {
+  const CATEGORY_LABELS = {
+    patrol: 'Patrouille', tactical: 'Tactique', air: 'Aérien', motorcycle: 'Moto', suv: 'SUV', highspeed: 'Interception',
+    transport: 'Transport', offroad: 'Tout-terrain', unmarked: 'Banalisé', emergency: 'Secours'
+  };
+  const AGENCY_PALETTES = {
+    inactive: { accent: '#53687c', bright: '#d2dbe3', rgb: '83, 104, 124', bg: '#15191d', panel: '#20252b', raised: '#292f35', soft: '#1b2025', line: '#394148', lineBright: '#4b565f' },
+    municipal: { accent: '#42678a', bright: '#bfd0df', rgb: '66, 103, 138', bg: '#171c21', panel: '#22292f', raised: '#2b333a', soft: '#1d2328', line: '#40494f', lineBright: '#59646d' },
+    sheriff: { accent: '#947648', bright: '#dfc99e', rgb: '148, 118, 72', bg: '#1d1b17', panel: '#28251f', raised: '#302b22', soft: '#242119', line: '#4b4234', lineBright: '#66583f' },
+    county: { accent: '#737d4e', bright: '#cbd0a5', rgb: '115, 125, 78', bg: '#1b1d18', panel: '#25281f', raised: '#2e3225', soft: '#20231c', line: '#414438', lineBright: '#59604a' },
+    highway: { accent: '#92493f', bright: '#e1b4a8', rgb: '146, 73, 63', bg: '#1e1918', panel: '#29211f', raised: '#332724', soft: '#211c1a', line: '#4c3a36', lineBright: '#604843' },
+    federal: { accent: '#647383', bright: '#c3cdd5', rgb: '100, 115, 131', bg: '#1a1d21', panel: '#24282d', raised: '#2b3036', soft: '#1e2226', line: '#424950', lineBright: '#5a646e' },
+    fire: { accent: '#a14d3e', bright: '#ecc0ad', rgb: '161, 77, 62', bg: '#211b19', panel: '#2a221f', raised: '#352925', soft: '#241e1b', line: '#4d3a33', lineBright: '#644a40' }
+  };
+  const state = {
+    status: null,
+    catalog: null,
+    selectedAgency: 'all',
+    selectedVehicle: null,
+    category: '',
+    search: '',
+    favorites: new Set(JSON.parse(localStorage.getItem('sa-mobile-command-favorites') || '[]')),
+    recentIds: JSON.parse(localStorage.getItem('sa-mobile-command-recent') || '[]'),
+    collection: 'all',
+    followPlayer: true,
+    map: null,
+    mapLayer: null,
+    mapMetadata: null,
+    mapResizeObserver: null,
+    mapFirstShown: false,
+    markers: new Map(),
+    callouts: { revision: null, rows: [], selected: null, loading: false, error: '', sending: false },
+    filters: { player: true, vehicle: true, cops: true, backups: true, suspects: true, targets: true },
+    toastTimer: null
+  };
+
+  const el = (id) => document.getElementById(id);
+
+  function showToast(message, isError) {
+    const toast = el('toast');
+    toast.textContent = message;
+    toast.classList.toggle('is-error', !!isError);
+    toast.classList.add('is-visible');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => toast.classList.remove('is-visible'), 3000);
+  }
+
+  async function api(path, options) {
+    const config = Object.assign({ method: 'GET', headers: {}, credentials: 'omit' }, options || {});
+    if (config.body && !(config.body instanceof Blob)) config.headers['Content-Type'] = 'application/json';
+    const response = await fetch(path, config);
+    let result = {};
+    try { result = await response.json(); } catch (_) {}
+    if (!response.ok) throw new Error(result.error || ('Erreur HTTP ' + response.status));
+    return result;
+  }
+
+  async function loadCatalog() {
+    state.catalog = await api('/api/catalog');
+    renderCatalog();
+  }
+
+  function connectSocket() {
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(protocol + '//' + location.host + '/ws');
+    state.socket = socket;
+    socket.addEventListener('open', () => {
+      if (!state.catalog) loadCatalog().catch(error => showToast(error.message, true));
+    });
+    socket.addEventListener('message', event => {
+      let packet;
+      try { packet = JSON.parse(event.data); } catch (_) { return; }
+      if (packet.type === 'snapshot' || packet.type === 'state') updateStatus(packet.data);
+      if (packet.type === 'command-result') {
+        if (document.body.classList.contains('tablet-shell')) {
+          document.dispatchEvent(new CustomEvent('terminal:result', { detail: packet.data }));
+        }
+        if (packet.data.ok && packet.data.action === 'vehicle.spawn' && packet.data.vehicleId) {
+          state.recentIds = [packet.data.vehicleId, ...state.recentIds.filter(id => id !== packet.data.vehicleId)].slice(0, 20);
+          localStorage.setItem('sa-mobile-command-recent', JSON.stringify(state.recentIds));
+          if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+        }
+        showToast(packet.data.ok ? (packet.data.message || 'Commande exécutée.') : (packet.data.error || 'La commande a échoué.'), !packet.data.ok);
+      }
+      if (packet.type === 'catalog') loadCatalog().catch(() => {});
+    });
+    socket.addEventListener('close', () => {
+      updateStatus({ map: state.status?.map });
+      setTimeout(() => {
+        if (state.socket === socket) connectSocket();
+      }, 1800);
+    });
+  }
+
+  function updateStatus(status) {
+    state.status = status || {};
+    const connected = !!state.status.gameConnected;
+    const game = state.status.game || {};
+    const onDuty = connected && !!game.onDuty;
+    const dispatchAvailable = connected && !!game.lspdfrApiAvailable;
+    const pursuit = game.pursuit || {};
+
+    el('connection-lamp').classList.toggle('is-online', connected);
+    el('connection-lamp').classList.toggle('is-duty', onDuty);
+    el('connection-label').textContent = connected ? (onDuty ? 'En service' : 'Jeu connecté') : 'Hors ligne';
+    el('duty-label').textContent = onDuty ? 'En service'
+      : dispatchAvailable ? 'Hors service' : connected ? 'LSPDFR en attente' : 'En attente du jeu';
+    document.querySelector('.duty-chip').classList.toggle('is-duty', onDuty);
+    updateAgencyBranding(game, connected, onDuty);
+    el('pursuit-label').textContent = pursuit.active ? 'Active' : 'Aucune';
+    el('pursuit-label').style.color = pursuit.active ? '#e28374' : '';
+    el('pursuit-indicator').classList.toggle('is-active', !!pursuit.active);
+    document.querySelector('.dispatch-footer .live-indicator').classList.toggle('is-online', connected);
+    el('dispatch-footnote').textContent = !connected
+      ? 'En attente de la connexion au jeu.'
+      : dispatchAvailable ? 'Commandes disponibles pour l’unité en service.'
+        : 'GTA est connecté. Les renforts et les menus attendent le chargement de l’adaptateur LSPDFR.';
+
+    document.querySelectorAll('.dispatch-button').forEach(button => {
+      const needsLspdfr = button.dataset.action.startsWith('dispatch.');
+      const needsPursuitService = button.dataset.pursuitService === 'true';
+      const needsTrafficStop = button.dataset.action === 'dispatch.k9';
+      if (needsTrafficStop) button.classList.toggle('is-hidden', !dispatchAvailable || !game.trafficStopActive);
+      button.disabled = !connected || (needsLspdfr && !dispatchAvailable) ||
+        (needsTrafficStop && (!game.trafficStopActive || !game.backupApiAvailable)) ||
+        (needsPursuitService && (!game.pursuit?.active || !game.backupApiAvailable));
+      button.title = button.disabled
+        ? !connected ? 'GTA V est hors ligne' : needsPursuitService && dispatchAvailable
+          ? 'Poursuite et Ultimate Backup requis' : 'Adaptateur LSPDFR en attente'
+        : '';
+    });
+    el('spawn-selected').disabled = !connected || !state.selectedVehicle;
+    const position = game.player;
+    el('map-unit-coords').textContent = position && Number.isFinite(position.x) ? ('X ' + Number(position.x).toFixed(1) + ' · Y ' + Number(position.y).toFixed(1)) : 'Position indisponible';
+    const entities = Array.isArray(game.entities) ? game.entities : [];
+    const unitCount = Number.isFinite(pursuit.unitCount) ? pursuit.unitCount : entities.filter(entity => entity.kind === 'cop').length;
+    const suspectCount = Number.isFinite(pursuit.suspectCount) ? pursuit.suspectCount : entities.filter(entity => entity.kind === 'suspect').length;
+    const targetCount = Number.isFinite(pursuit.targetVehicleCount) ? pursuit.targetVehicleCount : entities.filter(entity => entity.kind === 'targetVehicle').length;
+    const backupCount = Number.isFinite(game.backupUnitCount) ? game.backupUnitCount : entities.filter(entity => entity.kind === 'backup').length;
+    el('map-unit-count').textContent = String(unitCount);
+    el('map-backup-count').textContent = String(backupCount);
+    el('map-suspect-count').textContent = String(suspectCount);
+    el('map-target-count').textContent = String(targetCount);
+    const callout = game.callout || {};
+    el('map-pursuit-status').textContent = pursuit.active
+      ? 'Poursuite · ' + unitCount + ' unité(s) · ' + suspectCount + ' cible(s)'
+      : backupCount ? 'Renforts UB · ' + backupCount + ' agent(s) actif(s)'
+        : callout.active ? 'Intervention · ' + (callout.name || 'en cours')
+        : game.pursuitApiAvailable ? 'Aucun incident actif' : 'Données LSPDFR indisponibles';
+    el('map-live-pill').classList.toggle('is-offline', !connected);
+    el('map-live-label').textContent = connected ? 'En direct' : 'Hors ligne';
+    updateConnectionModal();
+    updateMapAvailability(state.status.map);
+    renderMarkers();
+    syncCalloutCatalog();
+    if (document.body.classList.contains('tablet-shell')) {
+      document.dispatchEvent(new CustomEvent('terminal:status', { detail: state.status }));
+    }
+  }
+
+  function normalizeAgency(value) {
+    return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  function activeAgencyProfile(game, onDuty) {
+    const rawCode = onDuty && game && game.player && game.player.agency;
+    if (!rawCode) return null;
+    const code = String(rawCode);
+    const key = normalizeAgency(code);
+    const agencies = state.catalog && Array.isArray(state.catalog.agencies) ? state.catalog.agencies : [];
+    const agency = agencies.find(item => [item.id, item.scriptName, item.shortName, item.name]
+      .filter(Boolean).some(value => normalizeAgency(value) === key));
+    return agency || { id: key, scriptName: code, shortName: code.toUpperCase(), name: code.toUpperCase(), emblemUrl: null };
+  }
+
+  function paletteForAgency(agency) {
+    if (!agency) return AGENCY_PALETTES.inactive;
+    const key = normalizeAgency([agency.id, agency.scriptName, agency.shortName, agency.name].join(' '));
+    if (/bcso|blainecounty|park|ranger/.test(key)) return AGENCY_PALETTES.county;
+    if (/lssd|sheriff/.test(key)) return AGENCY_PALETTES.sheriff;
+    if (/sahp|sasp|statepolice|statehighway|highway/.test(key)) return AGENCY_PALETTES.highway;
+    if (/noose|fib|iaa|federal/.test(key)) return AGENCY_PALETTES.federal;
+    if (/lsfd|bcfd|fire|rescue|saf/.test(key)) return AGENCY_PALETTES.fire;
+    if (/lspd|dppd|rhp|police/.test(key)) return AGENCY_PALETTES.municipal;
+    return AGENCY_PALETTES.municipal;
+  }
+
+  function setAgencyMark(target, agency, fallback) {
+    target.replaceChildren();
+    const imageUrl = agency && agency.emblemUrl;
+    target.classList.toggle('has-emblem', !!imageUrl);
+    if (imageUrl) {
+      const image = document.createElement('img');
+      image.className = 'agency-live-emblem';
+      image.src = imageUrl;
+      image.alt = agency.name ? 'Écusson ' + agency.name : 'Écusson local';
+      image.onerror = () => {
+        image.remove();
+        target.classList.remove('has-emblem');
+        target.textContent = agencyMarkText(agency);
+      };
+      target.appendChild(image);
+    } else target.textContent = agency ? agencyMarkText(agency) : fallback;
+  }
+
+  function agencyMarkText(agency) {
+    const value = String(agency && (agency.shortName || agency.scriptName || agency.id || agency.name) || 'SA').trim();
+    const words = value.split(/\s+/).filter(Boolean);
+    if (words.length > 1) return words.map(word => word[0]).join('').slice(0, 4).toUpperCase();
+    return value.replace(/[^a-z0-9]/gi, '').slice(0, 4).toUpperCase();
+  }
+
+  function updateAgencyBranding(game, connected, onDuty) {
+    const agency = activeAgencyProfile(game, onDuty);
+    const palette = paletteForAgency(agency);
+    const root = document.documentElement;
+    root.dataset.agency = agency ? normalizeAgency(agency.id || agency.scriptName) : 'inactive';
+    root.dataset.agencyTheme = Object.keys(AGENCY_PALETTES).find(key => AGENCY_PALETTES[key] === palette);
+    root.style.setProperty('--brass', palette.accent);
+    root.style.setProperty('--brass-bright', palette.bright);
+    root.style.setProperty('--agency-rgb', palette.rgb);
+    root.style.setProperty('--bg', palette.bg);
+    root.style.setProperty('--panel', palette.panel);
+    root.style.setProperty('--panel-raised', palette.raised);
+    root.style.setProperty('--panel-soft', palette.soft);
+    root.style.setProperty('--line', palette.line);
+    root.style.setProperty('--line-bright', palette.lineBright);
+
+    const shortName = agency ? (agency.shortName || agency.scriptName || agency.id) : '';
+    el('agency-kicker').textContent = agency ? shortName + ' · En service' : connected ? 'Prise de service non démarrée' : 'En attente de connexion au jeu';
+    el('agency-header-name').textContent = agency ? agency.name : 'Poste de patrouille';
+    el('agency-product-name').textContent = agency ? 'Poste de patrouille mobile' : 'LSPDFR · Centre de dispatch mobile';
+    el('dispatch-agency-kicker').textContent = agency ? shortName + ' · Dispatch' : connected ? 'Dispatch · Hors service' : 'Dispatch · En attente du jeu';
+    el('garage-agency-kicker').textContent = agency ? shortName + ' · Parc automobile' : 'Parc automobile · Agences installées';
+    el('map-agency-kicker').textContent = agency ? shortName + ' · Carte de patrouille' : 'San Andreas · Carte de patrouille';
+    el('unit-label').textContent = agency ? shortName : connected ? 'Hors service' : '—';
+    el('map-unit-name').textContent = agency ? agency.name : connected ? 'Hors service' : 'Hors ligne';
+    setAgencyMark(el('top-agency-logo'), agency, 'SA');
+    setAgencyMark(el('map-avatar'), agency, 'SA');
+    document.title = agency ? shortName + ' · ' + agency.name + ' — Poste de patrouille' : 'Poste de patrouille LSPDFR';
+  }
+
+  function updateConnectionModal() {
+    const status = state.status || {};
+    const game = status.game || {};
+    const connected = !!status.gameConnected;
+    el('service-status').textContent = status.service === 'online' ? 'En ligne' : 'Hors ligne';
+    el('plugin-status').textContent = connected ? 'Chargé' : 'Absent';
+    el('game-status').textContent = connected ? (game.onDuty ? 'En patrouille' : 'Connecté') : 'Non connecté';
+    el('lspdfr-api-status').textContent = connected ? (game.lspdfrApiAvailable ? 'Détectée' : 'Absente') : 'Jeu hors ligne';
+    el('agency-api-status').textContent = !connected ? 'Jeu hors ligne'
+      : !game.agencyApiAvailable ? 'Getter absent'
+        : game.onDuty ? String(game.player && game.player.agency || 'En service') : 'Hors service';
+    el('pursuit-api-status').textContent = connected
+      ? game.pursuitApiAvailable ? (game.pursuit && game.pursuit.active ? 'Poursuite active' : 'Disponible') : 'Absente'
+      : 'Jeu hors ligne';
+    el('backup-api-status').textContent = connected
+      ? game.backupApiAvailable ? 'Disponible · ' + Number(game.backupUnitCount || 0) + ' unité(s)' : 'Non détectée'
+      : 'Jeu hors ligne';
+    el('map-status').textContent = status.map && status.map.available ? 'Tuiles locales prêtes' : 'Source locale manquante';
+  }
+
+  async function sendCommand(action, payload) {
+    if (!state.status || !state.status.gameConnected) {
+      showToast('GTA V / le pont RAGE ne sont pas connectés.', true);
+      return;
+    }
+    try {
+      const result = await api('/api/commands', {
+        method: 'POST',
+        body: JSON.stringify({ action, payload: payload || {} })
+      });
+      showToast('Commande envoyée au jeu.');
+      return result;
+    } catch (error) {
+      showToast(error.message, true);
+    }
+  }
+
+  function selectionAvailable() {
+    const game = state.status?.game;
+    return !!game?.calloutCatalogRevision && !game.callout?.active && !game.pursuit?.active && !state.callouts.sending;
+  }
+
+  function renderCalloutControls() {
+    const game = state.status?.game;
+    const live = el('callout-live');
+    live.textContent = game?.pursuit?.active ? 'Poursuite en cours'
+      : game?.callout?.active ? game.callout.name || 'Intervention en cours'
+        : game?.calloutCatalogRevision ? 'Radio disponible' : 'En attente de LSPDFR';
+    const row = state.callouts.selected;
+    el('callout-selection').textContent = row?.name || 'Choisis une intervention';
+    el('callout-selection-pack').textContent = row?.pack || '';
+    el('callout-start').disabled = !row || !selectionAvailable();
+  }
+
+  function renderCallouts() {
+    const catalog = state.callouts;
+    const filter = el('callout-search').value.trim().toLocaleLowerCase();
+    const pack = el('callout-pack').value;
+    const matches = catalog.rows.filter(row => (!pack || row.pack === pack) &&
+      (!filter || (row.name + ' ' + row.pack).toLocaleLowerCase().includes(filter)));
+    const list = el('callout-list');
+    list.replaceChildren(...matches.map(row => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      const title = document.createElement('strong');
+      const source = document.createElement('small');
+      button.type = 'button';
+      button.className = 'callout-row';
+      button.setAttribute('aria-pressed', String(row === catalog.selected));
+      title.textContent = row.name;
+      source.textContent = row.pack;
+      button.append(title, source);
+      button.addEventListener('click', () => {
+        list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+        catalog.selected = row;
+        button.setAttribute('aria-pressed', 'true');
+        renderCalloutControls();
+      });
+      item.append(button);
+      return item;
+    }));
+    const empty = el('callout-empty');
+    empty.hidden = matches.length > 0;
+    empty.textContent = catalog.error || (catalog.loading ? 'Lecture des interventions enregistrées…'
+      : !state.status?.game?.onDuty ? 'Prends ton service pour charger les interventions.'
+        : !catalog.revision ? 'Catalogue indisponible. Vérifie la version de l’adaptateur LSPDFR.'
+          : catalog.rows.length ? 'Aucune intervention ne correspond à la recherche.'
+            : 'Aucune intervention enregistrée pour cette patrouille.');
+    el('callout-count').textContent = catalog.revision ? matches.length + ' / ' + catalog.rows.length
+      : 'En attente du catalogue';
+    renderCalloutControls();
+  }
+
+  function syncCalloutCatalog() {
+    if (!el('panel-callouts').classList.contains('is-active')) return;
+    const catalog = state.callouts;
+    const revision = state.status?.game?.calloutCatalogRevision ?? null;
+    renderCalloutControls();
+    if (catalog.revision === revision) return;
+    const previousSelection = catalog.selected?.name;
+    catalog.revision = revision;
+    catalog.rows = [];
+    catalog.selected = null;
+    catalog.loading = !!revision;
+    catalog.error = '';
+    const packs = el('callout-pack');
+    const previousPack = packs.value;
+    packs.replaceChildren(new Option('Tous les packs', ''));
+    renderCallouts();
+    if (!revision) return;
+    api('/api/callouts').then(result => {
+      if (catalog.revision !== revision) return;
+      if (result.revision !== revision) {
+        catalog.revision = null;
+        return;
+      }
+      catalog.rows = result.callouts;
+      catalog.selected = catalog.rows.find(row => row.name === previousSelection) || null;
+      const names = [...new Set(catalog.rows.map(row => row.pack))].sort();
+      packs.append(...names.map(name => new Option(name, name)));
+      if (names.includes(previousPack)) packs.value = previousPack;
+    }).catch(error => {
+      if (catalog.revision === revision) catalog.error = error.message;
+    }).finally(() => {
+      if (catalog.revision === revision) {
+        catalog.loading = false;
+        renderCallouts();
+      }
+    });
+  }
+
+  async function refreshCatalog() {
+    const button = el('refresh-catalog');
+    button.disabled = true;
+    const previous = button.textContent;
+    button.textContent = 'Lecture des DLC…';
+    try {
+      state.catalog = await api('/api/catalog/refresh', { method: 'POST', body: '{}' });
+      renderCatalog();
+      showToast('Catalogue local actualisé · ' + state.catalog.vehicles.length + ' modèles indexés.');
+    } finally {
+      button.disabled = false;
+      button.textContent = previous;
+    }
+  }
+
+  function renderCatalog() {
+    const catalog = state.catalog;
+    if (!catalog) return;
+    const agencies = catalog.agencies || [];
+    const vehicles = catalog.vehicles || [];
+    el('catalog-count').textContent = String(vehicles.length);
+    el('agency-count').textContent = String(agencies.length);
+    renderAgencyList(agencies);
+    renderCategoryFilter(vehicles);
+    renderVehicleList(vehicles);
+    if (state.status) {
+      const game = state.status.game || {};
+      updateAgencyBranding(game, !!state.status.gameConnected, !!state.status.gameConnected && !!game.onDuty);
+    }
+  }
+
+  function agencyInitials(agency) {
+    const value = agency.shortName || agency.name || '?';
+    return value.replace(/[^A-Z0-9]/gi, '').slice(0, 5).toUpperCase();
+  }
+
+  function renderAgencyList(agencies) {
+    const list = el('agency-list');
+    list.replaceChildren();
+    const allButton = document.createElement('button');
+    allButton.className = 'agency-item' + (state.selectedAgency === 'all' ? ' is-active' : '');
+    allButton.innerHTML = '<span class="agency-seal">ALL</span><span class="agency-copy"><strong>Toutes les agences</strong><small>' + (state.catalog.vehicles || []).length + ' entrées</small></span>';
+    allButton.addEventListener('click', () => {
+      state.selectedAgency = 'all';
+      state.selectedVehicle = null;
+      renderCatalog();
+    });
+    list.appendChild(allButton);
+
+    for (const agency of agencies) {
+      const button = document.createElement('button');
+      button.className = 'agency-item' + (state.selectedAgency === agency.id ? ' is-active' : '');
+      const count = (agency.vehicles || []).length;
+      const emblem = agency.emblemUrl
+        ? '<img class="agency-emblem" src="' + escapeHtml(agency.emblemUrl) + '" alt="" loading="lazy">'
+        : '<span class="agency-seal" title="Écusson absent des ressources locales">' + escapeHtml(agencyInitials(agency)) + '</span>';
+      const details = agency.emblemUrl ? 'ÉCUSSON LOCAL · ' + count + ' modèle(s)' : count + ' modèles';
+      button.innerHTML = emblem + '<span class="agency-copy"><strong>' + escapeHtml(agency.name) + '</strong><small>' + escapeHtml(details) + '</small></span>';
+      button.addEventListener('click', () => {
+        state.selectedAgency = agency.id;
+        state.selectedVehicle = null;
+        renderCatalog();
+      });
+      list.appendChild(button);
+    }
+  }
+
+  function renderCategoryFilter(vehicles) {
+    const select = el('category-filter');
+    const chosen = select.value;
+    const categories = new Set();
+    for (const item of vehicles) for (const category of item.categories || []) categories.add(category);
+    select.replaceChildren(new Option('Toutes catégories', ''));
+    Array.from(categories).sort().forEach(category => {
+      select.add(new Option(CATEGORY_LABELS[category] || category, category));
+    });
+    select.value = categories.has(chosen) ? chosen : '';
+    state.category = select.value;
+  }
+
+  function filteredVehicles(vehicles) {
+    const query = state.search.trim().toLowerCase();
+    return vehicles.filter(vehicle => {
+      if (state.selectedAgency !== 'all' && vehicle.agencyId !== state.selectedAgency) return false;
+      if (state.category && !(vehicle.categories || []).includes(state.category)) return false;
+      if (state.collection === 'favorites' && !state.favorites.has(vehicle.id)) return false;
+      if (state.collection === 'recent' && !state.recentIds.includes(vehicle.id)) return false;
+      if (!query) return true;
+      return [vehicle.model, vehicle.spawnId, vehicle.agencyName, vehicle.agencyShortName, ...(vehicle.loadouts || [])]
+        .join(' ').toLowerCase().includes(query);
+    }).sort((a, b) => {
+      if (state.collection === 'recent') return state.recentIds.indexOf(a.id) - state.recentIds.indexOf(b.id);
+      const favA = state.favorites.has(a.id) ? 1 : 0;
+      const favB = state.favorites.has(b.id) ? 1 : 0;
+      return favB - favA || a.model.localeCompare(b.model);
+    });
+  }
+
+  function escapeHtml(value) {
+    return String(value || '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+  }
+
+  function renderVehicleList(vehicles) {
+    const target = el('vehicle-grid');
+    target.replaceChildren();
+    const filtered = filteredVehicles(vehicles);
+    el('vehicle-count').textContent = String(filtered.length);
+    el('catalog-empty').classList.toggle('is-hidden', filtered.length > 0);
+    target.classList.toggle('is-hidden', filtered.length === 0);
+
+    for (const vehicle of filtered) {
+      const card = document.createElement('article');
+      card.className = 'vehicle-card' + (state.selectedVehicle && state.selectedVehicle.id === vehicle.id ? ' is-selected' : '');
+      const photoUrl = vehicle.photoAvailable ? vehicle.photoUrl : vehicle.previewAvailable ? vehicle.previewUrl : '';
+      const photoSource = vehicle.photoAvailable ? 'PHOTO IMPORTÉE' : vehicle.previewAvailable ? 'RENDU LOCAL · ACTIF GTA' : '';
+      const photo = photoUrl
+        ? '<img class="' + (vehicle.photoAvailable ? 'is-photo' : 'is-rendered') + '" src="' + escapeHtml(photoUrl) + '" alt="' + escapeHtml(vehicle.photoAvailable ? 'Photo importée de ' + vehicle.model : 'Rendu local depuis les ressources GTA de ' + vehicle.model) + '" loading="lazy">' +
+          '<span class="photo-origin' + (vehicle.photoAvailable ? ' is-uploaded' : '') + '">' + photoSource + '</span>'
+        : '<div class="photo-missing"><span>' + escapeHtml(vehicle.model.slice(0, 2).toUpperCase()) + '</span><small>APERÇU INDISPONIBLE</small></div>';
+      const tags = (vehicle.categories || []).map(category => '<span class="vehicle-tag">' + escapeHtml(CATEGORY_LABELS[category] || category) + '</span>').join('');
+      const availability = vehicle.spawnable === false
+        ? '<span class="vehicle-state is-unavailable">DLC non chargé</span>'
+        : vehicle.isDlc ? '<span class="vehicle-state">DLC chargé</span>' : '';
+      card.innerHTML =
+        '<div class="vehicle-photo">' + photo +
+          '<span class="vehicle-agency-tag">' + escapeHtml(vehicle.agencyShortName) + '</span>' +
+          availability +
+          '<button class="vehicle-fav' + (state.favorites.has(vehicle.id) ? ' is-favorite' : '') + '" aria-label="Favori" title="Favori">' + (state.favorites.has(vehicle.id) ? '★' : '☆') + '</button>' +
+          '<label class="photo-upload" title="Ajouter une capture réelle">Photo<input class="photo-input" type="file" accept="image/png,image/jpeg,image/webp"></label>' +
+        '</div><div class="vehicle-info"><h3>' + escapeHtml(vehicle.model) + '</h3><span class="spawn-id">SPAWN ID · ' + escapeHtml(vehicle.spawnId) + '</span><div class="vehicle-tags">' + tags + '</div></div>';
+
+      card.addEventListener('click', event => {
+        if (event.target.closest('.vehicle-fav') || event.target.closest('.photo-upload')) return;
+        selectVehicle(vehicle);
+      });
+      card.querySelector('.vehicle-fav').addEventListener('click', event => {
+        event.stopPropagation();
+        if (state.favorites.has(vehicle.id)) state.favorites.delete(vehicle.id);
+        else state.favorites.add(vehicle.id);
+        localStorage.setItem('sa-mobile-command-favorites', JSON.stringify(Array.from(state.favorites)));
+        renderVehicleList(vehicles);
+      });
+      const photoInput = card.querySelector('.photo-input');
+      photoInput.addEventListener('change', async () => {
+        const file = photoInput.files && photoInput.files[0];
+        if (!file) return;
+        try {
+          const response = await fetch('/api/catalog/photo?agency=' + encodeURIComponent(vehicle.agencyId) + '&model=' + encodeURIComponent(vehicle.model.toLowerCase()), {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + state.token, 'Content-Type': file.type },
+            body: file
+          });
+          const body = await response.json();
+          if (!response.ok) throw new Error(body.error || 'Import refusé');
+          showToast('Capture enregistrée dans le catalogue local.');
+          await refreshCatalog();
+        } catch (error) { showToast(error.message, true); }
+      });
+      target.appendChild(card);
+    }
+    if (state.selectedVehicle && !filtered.some(item => item.id === state.selectedVehicle.id)) {
+      state.selectedVehicle = null;
+      updateSelectedVehicleControls();
+    }
+  }
+
+  function selectVehicle(vehicle) {
+    state.selectedVehicle = vehicle;
+    updateSelectedVehicleControls();
+    if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+  }
+
+  function updateSelectedVehicleControls() {
+    const vehicle = state.selectedVehicle;
+    el('spawn-selected').disabled = !(vehicle && vehicle.spawnable !== false && state.status && state.status.gameConnected);
+    const select = el('livery-select');
+    select.replaceChildren();
+    if (!vehicle) {
+      select.add(new Option('Choisir un véhicule', ''));
+      select.disabled = true;
+      el('extras-status').textContent = 'Aucune donnée extra vérifiée';
+      return;
+    }
+    if (vehicle.liveries && vehicle.liveries.length) {
+      select.add(new Option('Livrée LSPDFR', ''));
+      vehicle.liveries.slice().sort((a, b) => a - b).forEach(id => select.add(new Option('Livery ' + id, String(id))));
+      select.disabled = false;
+    } else {
+      select.add(new Option('Non renseignée', ''));
+      select.disabled = true;
+    }
+    const extrasTarget = el('extras-status');
+    extrasTarget.replaceChildren();
+    if (vehicle.extras && vehicle.extras.length) {
+      for (const extra of vehicle.extras.slice().sort((a, b) => a - b)) {
+        const label = document.createElement('label');
+        label.className = 'extra-toggle';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = String(extra);
+        input.dataset.extra = 'true';
+        input.checked = true;
+        label.append(input, document.createTextNode('Extra ' + extra));
+        extrasTarget.appendChild(label);
+      }
+    } else extrasTarget.textContent = 'Aucune donnée extra vérifiée';
+  }
+
+  function updateMapAvailability(metadata) {
+    state.mapMetadata = metadata || null;
+    const available = !!(metadata && metadata.available && window.L);
+    el('map-missing').classList.toggle('is-hidden', available);
+    if (available) {
+      initializeMap(metadata);
+      el('map-status').textContent = 'Tuiles locales prêtes';
+    } else {
+      el('map-status').textContent = 'Source locale manquante';
+      if (state.map) {
+        state.map.remove();
+        state.map = null;
+        state.markers.clear();
+      }
+    }
+  }
+
+  function initializeMap(metadata) {
+    const mapEl = el('map-canvas');
+    if (!mapEl) return;
+    const bounds = metadata.bounds || {};
+    const mapRatio = (bounds.maxY - bounds.minY) / (bounds.maxX - bounds.minX);
+    const maxZoom = Number.isInteger(metadata.maxZoom) ? metadata.maxZoom : 5;
+    const basePixels = Number(metadata.width || 256) / Math.pow(2, maxZoom);
+    const minZoom = Number.isInteger(metadata.minZoom) ? metadata.minZoom : 0;
+    const mapSignature = JSON.stringify({
+      source: metadata.source,
+      minZoom,
+      maxZoom,
+      width: metadata.width,
+      bounds,
+      viewBounds: metadata.viewBounds || null,
+      tileMatrixScale: metadata.tileMatrixScale || 1,
+      tileScheme: metadata.tileScheme || 'native',
+      tileExtension: metadata.tileExtension || 'webp'
+    });
+    const dataChanged = !!state.map && state.map._terminalMapSignature !== mapSignature;
+    const tileExtension = /^(?:webp|png|jpe?g)$/i.test(String(metadata.tileExtension || ''))
+      ? String(metadata.tileExtension).toLowerCase() : 'webp';
+    const leafletBounds = [[-mapRatio * basePixels, 0], [0, basePixels]];
+    if (!state.map) {
+      state.map = L.map(mapEl, {
+        crs: L.CRS.Simple, minZoom, maxZoom,
+        zoomSnap: 0.25, zoomControl: false, attributionControl: true, tap: true, preferCanvas: true
+      });
+      state.map.setView([-mapRatio * basePixels / 2, basePixels / 2], Math.min(1.25, maxZoom));
+      state.map.on('click', event => setWaypointFromMap(event.latlng));
+      state.map.on('mousemove', event => {
+        const bounds = state.mapMetadata && state.mapMetadata.bounds;
+        if (!bounds) return;
+        const point = latLngToGame(event.latlng);
+        el('coordinate-readout').textContent = 'X ' + point.x.toFixed(1) + ' · Y ' + point.y.toFixed(1);
+      });
+      if (typeof ResizeObserver !== 'undefined') {
+        state.mapResizeObserver = new ResizeObserver(entries => {
+          const entry = entries[entries.length - 1];
+          if (!entry || entry.contentRect.width <= 0 || entry.contentRect.height <= 0 || !state.map) return;
+          requestAnimationFrame(() => {
+            if (!state.map) return;
+            state.map.invalidateSize({ pan: false, debounceMoveend: true });
+            if (!state.map._terminalInitialFit) fitMapToWorld();
+            state.map._terminalSize = mapEl.clientWidth + 'x' + mapEl.clientHeight;
+            renderMarkers();
+          });
+        });
+        state.mapResizeObserver.observe(mapEl);
+      }
+    } else if (dataChanged) {
+      state.map.setMinZoom(minZoom);
+      state.map.setMaxZoom(maxZoom);
+      state.map._terminalInitialFit = false;
+    }
+    state.map._terminalMapSignature = mapSignature;
+    const styles = metadata.styles || ['game'];
+    const style = styles.includes('game') ? 'game' : styles[0];
+    const tileUrl = '/tiles/' + encodeURIComponent(style) + '/{z}/{x}/{y}.' + tileExtension;
+    if (!state.mapLayer || state.mapLayer._style !== style || state.mapLayer._mapSignature !== mapSignature) {
+      if (state.mapLayer) state.map.removeLayer(state.mapLayer);
+      state.mapLayer = L.tileLayer(tileUrl, {
+        minZoom, maxZoom,
+        noWrap: true, bounds: leafletBounds, attribution: escapeHtml(metadata.attribution || 'Local map source')
+      });
+      state.mapLayer._style = style;
+      state.mapLayer._mapSignature = mapSignature;
+      state.mapLayer.addTo(state.map);
+      state.mapLayer.on('tileerror', () => showToast('Une tuile locale est introuvable.', true));
+    }
+    const mapSize = mapEl.clientWidth + 'x' + mapEl.clientHeight;
+    if (mapEl.clientWidth > 0 && mapEl.clientHeight > 0 && state.map._terminalSize !== mapSize) {
+      state.map.invalidateSize({ pan: false });
+      state.map._terminalSize = mapSize;
+    }
+    renderMarkers();
+    if (dataChanged && mapEl.clientWidth > 0) refreshVisibleMap(true);
+  }
+
+  function gameToLatLng(position) {
+    const bounds = state.mapMetadata && state.mapMetadata.bounds;
+    if (!bounds || !position) return null;
+    const x = Number(position.x);
+    const y = Number(position.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    if (bounds.maxX <= bounds.minX || bounds.maxY <= bounds.minY) return null;
+    const basePixels = Number(state.mapMetadata.width || 256) / Math.pow(2, state.mapMetadata.maxZoom || 0);
+    const worldWidth = bounds.maxX - bounds.minX;
+    return [(y - bounds.maxY) / worldWidth * basePixels, (x - bounds.minX) / worldWidth * basePixels];
+  }
+
+  function fitMapToWorld() {
+    const bounds = state.mapMetadata && state.mapMetadata.bounds;
+    if (!state.map || !bounds) return;
+    state.map.invalidateSize({ pan: false, debounceMoveend: true });
+    const width = Number(state.mapMetadata.width || 256);
+    const maxZoom = Number(state.mapMetadata.maxZoom || 0);
+    const basePixels = width / Math.pow(2, maxZoom);
+    const worldWidth = bounds.maxX - bounds.minX;
+    const view = state.mapMetadata.viewBounds || bounds;
+    const mapWidthAtBase = (view.maxX - view.minX) / worldWidth * basePixels;
+    const mapHeightAtBase = (view.maxY - view.minY) / worldWidth * basePixels;
+    const mapSize = state.map.getSize();
+    const availableWidth = Math.max(1, mapSize.x - 32);
+    const availableHeight = Math.max(1, mapSize.y - 32);
+    const fitScale = Math.min(availableWidth / mapWidthAtBase, availableHeight / mapHeightAtBase);
+    const minZoom = Number.isInteger(state.mapMetadata.minZoom) ? state.mapMetadata.minZoom : 0;
+    const snap = Number(state.map.options.zoomSnap || 0);
+    let fitZoom = Math.min(maxZoom, Math.log2(fitScale));
+    if (snap > 0) fitZoom = Math.floor(fitZoom / snap) * snap;
+    fitZoom = Math.max(minZoom, fitZoom);
+    const centerX = (view.minX + view.maxX) / 2;
+    const centerY = (view.minY + view.maxY) / 2;
+    const center = [
+      (centerY - bounds.maxY) / worldWidth * basePixels,
+      (centerX - bounds.minX) / worldWidth * basePixels
+    ];
+    state.map.setView(center, fitZoom, { animate: false });
+    state.map._terminalInitialFit = true;
+  }
+
+  function latLngToGame(latlng) {
+    const bounds = state.mapMetadata.bounds;
+    const basePixels = Number(state.mapMetadata.width || 256) / Math.pow(2, state.mapMetadata.maxZoom || 0);
+    const worldWidth = bounds.maxX - bounds.minX;
+    return {
+      x: bounds.minX + latlng.lng / basePixels * worldWidth,
+      y: bounds.maxY + latlng.lat / basePixels * worldWidth
+    };
+  }
+
+  function refreshVisibleMap(forceInitialFit) {
+    if (!state.map) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!state.map) return;
+      const mapEl = el('map-canvas');
+      if (!mapEl || mapEl.clientWidth <= 0 || mapEl.clientHeight <= 0) return;
+      state.map.invalidateSize({ pan: false, debounceMoveend: true });
+      if (forceInitialFit || !state.map._terminalInitialFit) fitMapToWorld();
+      state.map._terminalSize = mapEl.clientWidth + 'x' + mapEl.clientHeight;
+      renderMarkers();
+    }));
+  }
+
+  function markerIcon(kind, heading) {
+    if (kind === 'player') return L.divIcon({ className: 'terminal-marker', html: '<div class="player-map-icon"><span style="--heading:' + -Number(heading || 0) + 'deg">▲</span></div>', iconSize: [24, 24], iconAnchor: [12, 12] });
+    if (kind === 'vehicle') return L.divIcon({ className: 'terminal-marker', html: '<div class="vehicle-map-icon">▰</div>', iconSize: [24, 24], iconAnchor: [12, 12] });
+    if (kind === 'cop') return L.divIcon({ className: 'terminal-marker', html: '<div class="unit-map-icon">PD</div>', iconSize: [24, 24], iconAnchor: [12, 12] });
+    if (kind === 'backup') return L.divIcon({ className: 'terminal-marker', html: '<div class="backup-map-icon">UB</div>', iconSize: [24, 24], iconAnchor: [12, 12] });
+    if (kind === 'targetVehicle') return L.divIcon({ className: 'terminal-marker', html: '<div class="target-vehicle-map-icon">V</div>', iconSize: [24, 24], iconAnchor: [12, 12] });
+    return L.divIcon({ className: 'terminal-marker', html: '<div class="suspect-map-icon">S</div>', iconSize: [24, 24], iconAnchor: [12, 12] });
+  }
+
+  function renderMarkers() {
+    if (!state.map) return;
+    if (!state.status || !state.status.gameConnected || !state.mapMetadata || !state.mapMetadata.available) {
+      for (const marker of state.markers.values()) state.map.removeLayer(marker);
+      state.markers.clear();
+      return;
+    }
+    const game = state.status.game || {};
+    const player = game.player;
+    const desired = new Map();
+
+    function addMarker(id, kind, position, label, heading) {
+      const filter = kind === 'cop' ? 'cops' : kind === 'backup' ? 'backups' : kind === 'suspect' ? 'suspects' : kind === 'targetVehicle' ? 'targets' : kind;
+      if (!state.filters[filter]) return;
+      const latlng = gameToLatLng(position);
+      if (!latlng) return;
+      desired.set(id, { kind, latlng, label, heading });
+    }
+
+    addMarker('player', 'player', player, 'Joueur · ' + (player && player.agency || 'LSPDFR'), player && player.heading);
+    if (game.vehicle && game.vehicle.active) addMarker('vehicle', 'vehicle', game.vehicle, 'Véhicule joueur');
+    const entities = Array.isArray(game.entities) ? game.entities : [];
+    for (const entity of entities) {
+      if (entity.kind === 'cop' || entity.kind === 'backup' || entity.kind === 'suspect' || entity.kind === 'targetVehicle') {
+        addMarker(entity.kind + ':' + entity.id, entity.kind, entity, entity.label || 'Entité LSPDFR', entity.heading);
+      }
+    }
+
+    for (const [id, marker] of state.markers) {
+      if (!desired.has(id)) { state.map.removeLayer(marker); state.markers.delete(id); }
+    }
+    for (const [id, data] of desired) {
+      if (state.markers.has(id)) {
+        const marker = state.markers.get(id);
+        if (!marker.getLatLng().equals(data.latlng)) marker.setLatLng(data.latlng);
+        if (data.kind === 'player') {
+          marker.getElement()?.querySelector('span')?.style.setProperty('--heading', -Number(data.heading || 0) + 'deg');
+        }
+        if (marker.getTooltip().getContent() !== data.label) marker.setTooltipContent(data.label);
+      } else {
+        const marker = L.marker(data.latlng, { icon: markerIcon(data.kind, data.heading), keyboard: false }).addTo(state.map);
+        marker.bindTooltip(data.label, { direction: 'top', offset: [0, -7] });
+        state.markers.set(id, marker);
+      }
+    }
+    if (state.followPlayer && player) {
+      const point = gameToLatLng(player);
+      if (point) state.map.setView(point, Math.max(state.map.getZoom(), Math.min(2, state.mapMetadata.maxZoom || 5)), { animate: false });
+    }
+  }
+
+  async function setWaypointFromMap(latlng) {
+    if (!state.mapMetadata || !state.mapMetadata.bounds) return;
+    const point = latLngToGame(latlng);
+    await sendCommand('map.waypoint', point);
+  }
+
+  function setupEvents() {
+    if (document.body.classList.contains('tablet-shell')) {
+      document.addEventListener('terminal:command', ({ detail }) => sendCommand(detail.action, detail.payload));
+    }
+    document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('is-active', tab === button));
+      document.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('is-active', panel.id === 'panel-' + button.dataset.tab));
+      if (button.dataset.tab === 'map') {
+        const firstShow = !state.mapFirstShown;
+        state.mapFirstShown = true;
+        refreshVisibleMap(firstShow);
+      }
+      if (button.dataset.tab === 'callouts') {
+        renderCallouts();
+        syncCalloutCatalog();
+      }
+    }));
+
+    window.addEventListener('resize', refreshVisibleMap, { passive: true });
+
+    document.querySelectorAll('.dispatch-button').forEach(button => button.addEventListener('click', () => {
+      sendCommand(button.dataset.action);
+    }));
+    el('callout-search').addEventListener('input', renderCallouts);
+    el('callout-pack').addEventListener('change', renderCallouts);
+    el('callout-start').addEventListener('click', async () => {
+      const catalog = state.callouts;
+      if (!catalog.selected || !selectionAvailable()) return;
+      catalog.sending = true;
+      renderCalloutControls();
+      const queued = await sendCommand('callout.start', { name: catalog.selected.name });
+      setTimeout(() => {
+        catalog.sending = false;
+        renderCalloutControls();
+      }, queued ? 2000 : 0);
+    });
+
+    el('vehicle-search').addEventListener('input', event => {
+      state.search = event.target.value;
+      if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+    });
+    el('category-filter').addEventListener('change', event => {
+      state.category = event.target.value;
+      if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+    });
+    el('collection-filter').addEventListener('change', event => {
+      state.collection = event.target.value;
+      if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
+    });
+    el('spawn-selected').addEventListener('click', () => {
+      const vehicle = state.selectedVehicle;
+      if (!vehicle) return;
+      const livery = el('livery-select').value;
+      sendCommand('vehicle.spawn', {
+        model: vehicle.spawnId,
+        vehicleId: vehicle.id,
+        mode: el('spawn-mode').value,
+        livery: livery === '' ? undefined : Number(livery),
+        extras: Array.from(document.querySelectorAll('[data-extra]:checked')).map(input => Number(input.value))
+      });
+    });
+    el('refresh-catalog').addEventListener('click', () => refreshCatalog().catch(error => showToast(error.message, true)));
+
+    el('follow-toggle').addEventListener('click', event => {
+      state.followPlayer = !state.followPlayer;
+      event.currentTarget.classList.toggle('is-selected', state.followPlayer);
+      event.currentTarget.textContent = state.followPlayer ? '◎ Suivi joueur' : '◎ Suivi désactivé';
+      if (state.followPlayer) renderMarkers();
+    });
+    el('recenter-map').addEventListener('click', () => {
+      state.followPlayer = true;
+      el('follow-toggle').classList.add('is-selected');
+      el('follow-toggle').textContent = '◎ Suivi joueur';
+      if (!state.status || !state.status.gameConnected || !state.status.game || !state.status.game.player) fitMapToWorld();
+      renderMarkers();
+    });
+    el('zoom-in').addEventListener('click', () => { if (state.map) state.map.zoomIn(); });
+    el('zoom-out').addEventListener('click', () => { if (state.map) state.map.zoomOut(); });
+    document.querySelectorAll('[data-map-filter]').forEach(input => input.addEventListener('change', () => {
+      state.filters[input.dataset.mapFilter] = input.checked;
+      renderMarkers();
+    }));
+
+    el('settings-button').addEventListener('click', () => el('connection-modal').classList.remove('is-hidden'));
+    el('connection-close').addEventListener('click', () => el('connection-modal').classList.add('is-hidden'));
+    el('connection-modal').addEventListener('click', event => { if (event.target.id === 'connection-modal') el('connection-modal').classList.add('is-hidden'); });
+  }
+
+  function start() {
+    setupEvents();
+    connectSocket();
+  }
+
+  start();
+})();

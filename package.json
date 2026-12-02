@@ -1,0 +1,19 @@
+{
+  "name": "lspdfr-mobile-command-terminal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local browser terminal and RAGE Plugin Hook bridge for GTA V Legacy and LSPDFR",
+  "engines": { "node": ">=20.9" },
+  "scripts": {
+    "start": "node server.js",
+    "tiles": "node tools/build-tiles.js",
+    "map:game": "node tools/build-game-map.js",
+    "emblems": "node tools/build-agency-emblems.js",
+    "vehicle-previews": "node tools/build-vehicle-previews.js"
+  },
+  "dependencies": {
+    "leaflet": "1.9.4",
+    "sharp": "0.35.6",
+    "ws": "8.23.1"
+  }
+}

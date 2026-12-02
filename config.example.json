@@ -1,0 +1,9 @@
+{
+  "gamePath": "D:\\Jeux\\Epic Games\\GTAV",
+  "uiPort": 8787,
+  "bridgePort": 8788,
+  "map": {
+    "tilesRoot": "data/map-tiles",
+    "metadataFile": "data/map/map.json"
+  }
+}

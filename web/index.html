@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101416">
+  <title>San Andreas · Police Services</title>
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="application" class="application">
+    <header class="topbar">
+      <div class="top-brand">
+        <div id="top-agency-logo" class="brand-mark" aria-label="Agence active">SA</div>
+        <div class="brand-name">
+          <span id="agency-kicker" class="eyebrow">San Andreas · Services de police</span>
+          <strong id="agency-header-name">Poste de patrouille</strong>
+          <small id="agency-product-name" class="brand-product">LSPDFR · Centre de dispatch mobile</small>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="Sections du terminal">
+        <button class="tab is-active" data-tab="dispatch">Dispatch</button>
+        <button class="tab" data-tab="garage">Véhicules</button>
+        <button class="tab" data-tab="map">Live Map</button>
+        <button class="tab" data-tab="callouts">Interventions</button>
+      </nav>
+      <div class="top-status">
+        <span id="connection-lamp" class="connection-lamp"></span>
+        <div>
+          <span class="eyebrow">Connexion au jeu</span>
+          <strong id="connection-label">Hors ligne</strong>
+        </div>
+        <button id="settings-button" class="icon-button" aria-label="Informations de connexion" title="Informations de connexion">i</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="panel-dispatch" class="panel is-active">
+        <div class="section-heading dispatch-heading">
+          <div>
+            <p id="dispatch-agency-kicker" class="eyebrow">San Andreas · Dispatch</p>
+            <h1>Centre de dispatch</h1>
+          </div>
+          <div class="duty-chip">
+            <span class="pulse-dot"></span>
+            <span id="duty-label">En attente du jeu</span>
+          </div>
+        </div>
+
+        <div class="dispatch-context">
+          <div class="context-item">
+            <span class="context-icon">⌖</span>
+            <div><span class="eyebrow">Unité</span><strong id="unit-label">—</strong></div>
+          </div>
+          <div class="context-item">
+            <span id="pursuit-indicator" class="context-icon pursuit-icon" aria-hidden="true">●</span>
+            <div><span class="eyebrow">Poursuite</span><strong id="pursuit-label">Aucune</strong></div>
+          </div>
+          <div class="context-item context-note">
+            <span class="context-icon">↳</span>
+            <div><span class="eyebrow">Renforts</span><strong>Réponse adaptée à la poursuite</strong></div>
+          </div>
+        </div>
+
+        <div class="dispatch-grid" aria-label="Commandes de dispatch">
+          <button class="dispatch-button" data-action="dispatch.code2">
+            <span class="button-kicker">Renfort policier</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 13 1.6-5h12.8L20 13v5H4zM7 8l2-3h6l2 3M5 13h14M7 18v2m10-2v2M9 5V3h2v2m2 0V3h2v2"/></svg></span>
+            <span class="button-title">Code 2</span><span class="button-caption">Renfort non urgent</span>
+          </button>
+          <button class="dispatch-button" data-action="dispatch.code3">
+            <span class="button-kicker">Réponse prioritaire</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 13 1.6-5h12.8L20 13v5H4zM7 8l2-3h6l2 3M5 13h14M7 18v2m10-2v2M9 5V3h2v2m2 0V3h2v2M2 8l2 2m18-2-2 2M1 14h2m18 0h2"/></svg></span>
+            <span class="button-title">Code 3</span><span class="button-caption">Renfort urgent</span>
+          </button>
+          <button class="dispatch-button is-hidden" data-action="dispatch.k9">
+            <span class="button-kicker">Unité cynophile</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 14c-2.6 0-5.7 2.3-5.7 4.4 0 1.5 1.4 2.1 3.1 1.6l2.6-.7 2.6.7c1.7.5 3.1-.1 3.1-1.6 0-2.1-3.1-4.4-5.7-4.4Z"/><circle cx="6.5" cy="10.4" r="1.5"/><circle cx="10" cy="8" r="1.5"/><circle cx="14" cy="8" r="1.5"/><circle cx="17.5" cy="10.4" r="1.5"/></svg></span>
+            <span class="button-title">K9 Unit</span><span class="button-caption">Unité canine</span>
+          </button>
+          <button class="dispatch-button" data-action="dispatch.swat">
+            <span class="button-kicker">Unité tactique</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 7 3v5c0 4.7-2.9 8-7 10-4.1-2-7-5.3-7-10V6l7-3Z"/><path d="m12 8 1.1 2.3 2.5.4-1.8 1.8.4 2.5-2.2-1.2-2.2 1.2.4-2.5-1.8-1.8 2.5-.4L12 8Z"/></svg></span>
+            <span class="button-title">SWAT / NOOSE</span><span class="button-caption">Équipe tactique</span>
+          </button>
+          <button class="dispatch-button" data-action="dispatch.air">
+            <span class="button-kicker">Appui aérien</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h10a3 3 0 0 0 0-6H9M12 6l-2-3M5 12l-2 4h13l3-4M7 16v2m10-2v2M4 20h15M12 4h7"/></svg></span>
+            <span class="button-title">Air Support</span><span class="button-caption">Appui aérien</span>
+          </button>
+          <button class="dispatch-button panic-button" data-action="dispatch.panic">
+            <span class="button-kicker">Urgence · Appel direct</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 17h12l-1.4-6.3a4.7 4.7 0 0 0-9.2 0L6 17ZM4 20h16M12 3V1M4.6 5.2 3 3.8M19.4 5.2 21 3.8"/><path d="M12 9v3m0 2v.1"/></svg></span>
+            <span class="button-title">Panic Button</span><span class="button-caption">Renforts d’urgence massifs</span>
+          </button>
+          <button class="dispatch-button" data-action="dispatch.openStopThePed">
+            <span class="button-kicker">Interactions sur place</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8m-8 3h5"/></svg></span>
+            <span class="button-title">Stop The Ped</span><span class="button-caption">Ouvrir les interactions</span>
+          </button>
+          <button class="dispatch-button" data-action="dispatch.openCompuLite">
+            <span class="button-kicker">Ordinateur de bord</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7zM15 3v5h4M10 12h6m-6 3h6m-6 3h4"/></svg></span>
+            <span class="button-title">CompuLite</span><span class="button-caption">Ouvrir le terminal</span>
+          </button>
+          <button class="dispatch-button" data-action="vehicle.repair">
+            <span class="button-kicker">Entretien du véhicule</span><span class="dispatch-glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 6a5 5 0 0 0 4.7 6.7L10 21l-4-4 8.3-8.7A5 5 0 0 1 21 3l-3.3 3.3L14 6Z"/></svg></span>
+            <span class="button-title">Repair + Clean</span><span class="button-caption">Réparation et lavage complets</span>
+          </button>
+        </div>
+        <div class="dispatch-footer">
+          <span class="live-indicator"><i></i> Commandes de patrouille</span>
+          <span id="dispatch-footnote">Le pont RAGE Plugin Hook doit être chargé pour activer les commandes.</span>
+        </div>
+      </section>
+
+      <section id="panel-garage" class="panel">
+        <div class="section-heading">
+          <div><p id="garage-agency-kicker" class="eyebrow">Véhicules · Flotte des agences</p><h1>Véhicules de service</h1></div>
+          <div class="catalog-meta"><strong id="catalog-count">0</strong><span>véhicules indexés</span><button id="refresh-catalog" class="outline-button">↻ Actualiser</button></div>
+        </div>
+        <div class="garage-layout">
+          <aside class="agency-column">
+          <div class="column-title"><span class="eyebrow">Agences disponibles</span><span id="agency-count" class="count-pill">0</span></div>
+            <div id="agency-list" class="agency-list"></div>
+            <div class="agency-footnote"><span class="eyebrow">Flotte installée</span><p>Actualise la liste après installation d’un pack. Les véhicules indisponibles dans cette partie restent visibles, mais leur apparition est désactivée.</p></div>
+          </aside>
+
+          <div class="vehicle-column">
+            <div class="garage-toolbar">
+              <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="vehicle-search" type="search" placeholder="Rechercher un modèle ou une agence" autocomplete="off"></div>
+              <select id="category-filter" aria-label="Filtrer par catégorie"><option value="">Toutes catégories</option></select>
+              <select id="collection-filter" aria-label="Filtrer les favoris et véhicules récents"><option value="all">Tous</option><option value="favorites">Favoris</option><option value="recent">Récents</option></select>
+              <div class="view-count"><span id="vehicle-count">0</span> résultats</div>
+            </div>
+            <div class="garage-options">
+              <label>Spawn
+                <select id="spawn-mode"><option value="front">Devant le joueur</option><option value="driver">Directement au volant</option></select>
+              </label>
+              <label>Livrée
+                <select id="livery-select" disabled><option value="">Choisir un véhicule</option></select>
+              </label>
+              <label>Extras
+                <span id="extras-status" class="metadata-empty">Aucune donnée extra vérifiée</span>
+              </label>
+              <button id="spawn-selected" class="primary-button" disabled>Faire apparaître <span aria-hidden="true">↗</span></button>
+            </div>
+            <div id="vehicle-grid" class="vehicle-grid"></div>
+            <div id="catalog-empty" class="empty-state is-hidden">
+              <span class="empty-mark">∅</span><strong>Aucun véhicule trouvé</strong>
+              <p>Actualise la liste des véhicules installés, puis essaie un autre nom ou une autre agence.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-map" class="panel">
+        <div class="section-heading map-heading">
+          <div><p id="map-agency-kicker" class="eyebrow">San Andreas · Carte de patrouille</p><h1>Carte en direct</h1></div>
+          <div class="map-actions">
+            <button id="follow-toggle" class="outline-button is-selected">◎ Suivi joueur</button>
+            <button id="recenter-map" class="outline-button">⊙ Recentrer</button>
+          </div>
+        </div>
+        <div class="map-layout">
+          <div class="map-stage">
+            <div id="map-canvas" class="map-canvas"></div>
+            <div id="map-missing" class="map-missing">
+              <div class="map-missing-icon">⌖</div>
+              <p class="eyebrow">CARTE LOCALE NON INSTALLÉE</p>
+              <h2>Générer la carte depuis GTA V</h2>
+              <p>Le fond utilise les six textures cartographiques du jeu, extraites localement en lecture seule. La génération n’écrit que dans le dossier de données du terminal.</p>
+              <span class="map-source-note">Carte locale à générer sur le PC</span>
+            </div>
+            <div class="map-overlay-top"><span class="map-coordinate" id="coordinate-readout">X — · Y —</span><span id="map-live-pill" class="map-live-pill is-offline"><i></i><span id="map-live-label">Hors ligne</span></span></div>
+            <div class="map-zoom-controls"><button id="zoom-in" aria-label="Zoom avant">+</button><button id="zoom-out" aria-label="Zoom arrière">−</button></div>
+            <div id="map-crosshair" class="map-crosshair">Définir un point</div>
+          </div>
+          <aside class="map-sidebar">
+            <div class="map-side-block">
+              <span class="eyebrow">Unité en service</span>
+              <div class="map-player-card"><div id="map-avatar" class="map-avatar">SA</div><div><strong id="map-unit-name">Hors ligne</strong><small id="map-unit-coords">Position indisponible</small></div></div>
+            </div>
+            <div class="map-side-block">
+              <span class="eyebrow">Éléments sur la carte</span>
+              <label class="filter-row"><input type="checkbox" data-map-filter="player" checked><span class="filter-swatch player-swatch"></span><span>Joueur</span></label>
+              <label class="filter-row"><input type="checkbox" data-map-filter="vehicle" checked><span class="filter-swatch vehicle-swatch"></span><span>Véhicule joueur</span></label>
+              <label class="filter-row"><input type="checkbox" data-map-filter="cops" checked><span class="filter-swatch unit-swatch"></span><span>Unités LSPDFR en poursuite</span><small id="map-unit-count">0</small></label>
+              <label class="filter-row"><input type="checkbox" data-map-filter="backups" checked><span class="filter-swatch backup-swatch"></span><span>Renforts actifs · UB</span><small id="map-backup-count">0</small></label>
+              <label class="filter-row"><input type="checkbox" data-map-filter="suspects" checked><span class="filter-swatch suspect-swatch"></span><span>Cibles à pied</span><small id="map-suspect-count">0</small></label>
+              <label class="filter-row"><input type="checkbox" data-map-filter="targets" checked><span class="filter-swatch target-swatch"></span><span>Véhicules cibles</span><small id="map-target-count">0</small></label>
+            </div>
+            <div class="map-side-block pursuit-card">
+              <span class="eyebrow">Intervention actuelle</span>
+              <strong id="map-pursuit-status">Aucune donnée</strong>
+              <small>Positions réelles : LSPDFR en poursuite et agents Ultimate Backup présents dans le monde. Les unités non spawnées et les cibles de callouts sans getter restent masquées.</small>
+            </div>
+            <div class="map-side-foot"><span class="live-indicator"><i></i> Positions transmises par le jeu</span><small>La position n’est pas simulée.</small></div>
+          </aside>
+        </div>
+      </section>
+      <section id="panel-callouts" class="panel" aria-labelledby="callouts-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">Centre de dispatch</p><h1 id="callouts-title">Interventions</h1></div>
+          <span id="callout-count" class="duty-chip" aria-live="polite">En attente du jeu</span>
+        </div>
+        <div class="callout-layout">
+          <div class="callout-directory">
+            <div class="callout-toolbar">
+              <input id="callout-search" type="search" aria-label="Rechercher une intervention" placeholder="Rechercher une intervention">
+              <select id="callout-pack" aria-label="Filtrer par pack"><option value="">Tous les packs</option></select>
+            </div>
+            <div class="callout-scroll">
+              <ul id="callout-list" class="callout-list" aria-label="Interventions LSPDFR"></ul>
+              <p id="callout-empty" class="callout-empty" role="status">Prends ton service pour charger les interventions.</p>
+            </div>
+          </div>
+          <aside class="callout-detail">
+            <div class="callout-live"><span class="eyebrow">Situation radio</span><strong id="callout-live">En attente du jeu</strong></div>
+            <div class="callout-selection">
+              <span class="eyebrow">Intervention sélectionnée</span>
+              <h2 id="callout-selection">Choisis une intervention</h2>
+              <p id="callout-selection-pack"></p>
+            </div>
+            <button id="callout-start" class="primary-button" disabled>Demander par radio</button>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <div id="connection-modal" class="modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="connection-title">
+      <div class="modal-card connection-modal-card"><button id="connection-close" class="modal-close" aria-label="Fermer">×</button><p class="eyebrow">Liaison locale</p><h2 id="connection-title">État de la liaison</h2><dl><div><dt>Terminal web</dt><dd id="service-status">—</dd></div><div><dt>Plugin RAGE</dt><dd id="plugin-status">—</dd></div><div><dt>GTA / LSPDFR</dt><dd id="game-status">—</dd></div><div><dt>API LSPDFR</dt><dd id="lspdfr-api-status">—</dd></div><div><dt>Agence active</dt><dd id="agency-api-status">—</dd></div><div><dt>API poursuites</dt><dd id="pursuit-api-status">—</dd></div><div><dt>API renforts UB</dt><dd id="backup-api-status">—</dd></div><div><dt>Carte</dt><dd id="map-status">—</dd></div></dl></div>
+    </div>
+
+    <script src="/vendor/leaflet.js"></script>
+    <script src="/app.js"></script>
+  </div>
+</body>
+</html>
