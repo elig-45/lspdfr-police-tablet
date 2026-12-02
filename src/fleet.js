@@ -62,9 +62,21 @@ function vehicleVisual(vehicle, dataPath, decisions) {
   return reviewVisual(visual, decisions['vehicle:' + vehicle.id]);
 }
 
+// Official emblems are versioned assets; legacy imports remain readable for migration.
+function resolveAgencyEmblem(id, dataPath) {
+  if (typeof id !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(id)) return null;
+  const file = id + '.webp';
+  const bundled = path.join(__dirname, '..', 'data', 'garage-emblems', file);
+  if (fs.existsSync(bundled) && fs.statSync(bundled).isFile()) return { file: bundled, bundled: true };
+  const legacy = path.join(dataPath, 'garage-emblems', file);
+  if (fs.existsSync(legacy) && fs.statSync(legacy).isFile()) return { file: legacy, bundled: false };
+  return null;
+}
+
 function agencyVisual(agency, dataPath, decisions) {
-  if (fs.existsSync(path.join(dataPath, 'garage-emblems', agency.id + '.webp'))) {
-    return { state: 'approved', image: '/garage-emblems/' + agency.id + '.webp', credit: 'Image importée' };
+  const emblem = resolveAgencyEmblem(agency.id, dataPath);
+  if (emblem) {
+    return { state: 'approved', image: '/garage-emblems/' + agency.id + '.webp', credit: emblem.bundled ? 'Écusson fourni' : 'Image importée' };
   }
   const candidate = sources.agencyCandidates[agency.id];
   const verified = candidate && agency.emblemUrl === candidate.image ? candidate : null;
@@ -144,4 +156,4 @@ function saveDecision(dataPath, key, decision) {
   fs.renameSync(file + '.tmp', file);
 }
 
-module.exports = { buildFleet, saveDecision };
+module.exports = { buildFleet, saveDecision, resolveAgencyEmblem };

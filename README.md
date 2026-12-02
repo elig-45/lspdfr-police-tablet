@@ -36,7 +36,7 @@ Keep your game on your main screen and move patrol controls to a second one. Des
 | **Garage** | Browse vehicles by agency and DLC pack, search model IDs, inspect images and request spawning of available vehicles. Unloaded DLC models are flagged. |
 | **Patrol status** | Display the active agency, use the Force Duty command and adapt controls to supported game states. |
 | **Plugin shortcuts** | Access Stop The Ped and CompuLite through their configured keys when a suitable public menu API is not available. |
-| **Local visual library** | Review, approve or import agency emblems and vehicle photos; assets and decisions stay on the host PC. |
+| **Local visual library** | Agency emblems are bundled with the project; review and import vehicle photos on the host PC. |
 
 Some commands depend on installed plugin versions and in-game conditions. See [integration notes](docs/installation.md#integration-notes) for important limits.
 

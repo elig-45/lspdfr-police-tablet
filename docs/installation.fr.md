@@ -87,7 +87,7 @@ npm run garage-photos
 npm run emblems
 ```
 
-Les photos sont issues des références de `data/garage-sources.json` ; les visuels sont approuvés ou importés localement. Un modèle sans photo reste recherchable. Respectez les droits de redistribution des assets GTA et tiers.
+Les photos sont issues des références de `data/garage-sources.json` ; les photos peuvent être approuvées ou importées localement. Les écussons officiels sont fournis dans `data/garage-emblems/` et maintenus dans Git par le développeur. Aucun import de logo n'est demandé aux joueurs. Les anciens imports restent lisibles si aucun écusson fourni ne correspond. Un modèle sans photo reste recherchable. Respectez les droits de redistribution des assets GTA et tiers.
 
 ## Développement en jeu
 

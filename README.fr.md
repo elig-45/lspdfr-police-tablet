@@ -36,7 +36,7 @@ Gardez GTA sur votre écran principal et déportez les commandes de patrouille s
 | **Garage** | Parcourir les véhicules par agence et pack DLC, rechercher les identifiants de spawn, consulter les visuels et demander le spawn des modèles disponibles. |
 | **Service** | Afficher l'agence active, utiliser Force Duty et adapter les commandes aux états de jeu pris en charge. |
 | **Raccourcis plugins** | Accéder à Stop The Ped et CompuLite via les touches configurées, faute d'API publique d'ouverture adaptée. |
-| **Bibliothèque de visuels** | Vérifier, approuver ou importer photos et écussons ; les fichiers restent sur le PC hôte. |
+| **Bibliothèque de visuels** | Écussons d'agence fournis avec le projet ; vérification et import des photos de véhicules sur le PC hôte. |
 
 Certaines commandes dépendent des versions des plugins et de l'état du jeu. Consultez les [limites d'intégration](docs/installation.fr.md#limites-dintégration).
 

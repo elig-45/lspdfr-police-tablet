@@ -101,7 +101,7 @@ npm run garage-photos
 npm run emblems
 ```
 
-The photo tool reads references in `data/garage-sources.json` and downloads missing files. Only approved/imported photos are shown; a missing photo does not prevent model lookup. Emblems and visual decisions stay in local app data. Do not redistribute third-party images or extracted game assets without the necessary rights.
+The photo tool reads references in `data/garage-sources.json` and downloads missing files. Only approved/imported photos are shown; a missing photo does not prevent model lookup. Official emblems are shipped from `data/garage-emblems/`; players do not import logos. Legacy imported emblems remain readable if no bundled emblem exists. Maintainers add or replace the corresponding agency-ID WebP in the repository. Visual decisions remain in local app data. Do not redistribute third-party images or extracted game assets without the necessary rights.
 
 ## Develop during a game session
 
