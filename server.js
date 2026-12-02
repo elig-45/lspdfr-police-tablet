@@ -155,10 +155,15 @@ function requiresLspdfr(action) {
   return action === 'callout.start' || action.startsWith('control.') || action.startsWith('dispatch.');
 }
 
-function forceDutyAvailable(bridge) {
-  if (bridge?.source !== 'rage' || bridge.game.forceDutyReady !== true || !bridge.game.gameSession) return false;
+function playerOnDuty(bridge) {
+  if (!bridge) return false;
+  if (bridge.game.onDuty) return true;
   const lspdfr = bridgeStates.get('lspdfr')?.game;
-  return !(lspdfr?.gameSession === bridge.game.gameSession && lspdfr.onDuty);
+  return Boolean(bridge.game.gameSession && lspdfr?.gameSession === bridge.game.gameSession && lspdfr.onDuty);
+}
+
+function forceDutyAvailable(bridge) {
+  return bridge?.source === 'rage' && bridge.game.forceDutyReady === true && Boolean(bridge.game.gameSession) && !playerOnDuty(bridge);
 }
 
 function currentStatus(bridge = activeBridge()) {
@@ -166,6 +171,7 @@ function currentStatus(bridge = activeBridge()) {
     service: 'online',
     gameConnected: Boolean(bridge),
     bridgeSource: bridge?.source ?? null,
+    dutyState: bridge ? (playerOnDuty(bridge) ? 'on-duty' : 'off-duty') : 'offline',
     forceDutyAvailable: forceDutyAvailable(bridge),
     lastGameHeartbeat: bridge ? new Date(bridge.receivedAt).toISOString() : null,
     game: bridge?.game ?? null,

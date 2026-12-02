@@ -96,7 +96,7 @@
           localStorage.setItem('sa-mobile-command-recent', JSON.stringify(state.recentIds));
           if (state.catalog) renderVehicleList(state.catalog.vehicles || []);
         }
-        if (!tablet || packet.data.action !== 'map.waypoint' || !packet.data.ok) {
+        if (!tablet || (packet.data.action !== 'duty.start' && (packet.data.action !== 'map.waypoint' || !packet.data.ok))) {
           showToast(packet.data.ok ? (packet.data.message || 'Commande exécutée.') : (packet.data.error || 'La commande a échoué.'), !packet.data.ok);
         }
       }
@@ -297,9 +297,9 @@
     el('map-status').textContent = status.map && status.map.available ? 'Tuiles locales prêtes' : 'Source locale manquante';
   }
 
-  async function sendCommand(action, payload) {
+  async function sendCommand(action, payload, reportError = message => showToast(message, true)) {
     if (!state.status || !state.status.gameConnected) {
-      showToast('GTA V / le pont RAGE ne sont pas connectés.', true);
+      reportError('GTA V / le pont RAGE ne sont pas connectés.');
       return;
     }
     try {
@@ -307,10 +307,10 @@
         method: 'POST',
         body: JSON.stringify({ action, payload: payload || {} })
       });
-      if (!tablet || action !== 'map.waypoint') showToast('Commande envoyée au jeu.');
+      if (!tablet || !['map.waypoint', 'duty.start'].includes(action)) showToast('Commande envoyée au jeu.');
       return result;
     } catch (error) {
-      showToast(error.message, true);
+      reportError(error.message);
     }
   }
 
@@ -1155,7 +1155,10 @@
 
   function setupEvents() {
     if (tablet) {
-      document.addEventListener('terminal:command', ({ detail }) => sendCommand(detail.action, detail.payload));
+      document.addEventListener('terminal:command', async ({ detail }) => {
+        const result = await sendCommand(detail.action, detail.payload, detail.onError);
+        if (result) detail.onQueued?.(result);
+      });
       document.addEventListener('terminal:notice', ({ detail }) => showToast(detail));
     }
     document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {

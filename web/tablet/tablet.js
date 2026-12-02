@@ -114,28 +114,71 @@ async function startTablet() {
     button.disabled = true;
     return button;
   }
-  const dutyStart = make('button', 'primary-button is-hidden', 'Prendre son service · Force Duty');
-  dutyStart.type = 'button';
-  dutyStart.title = 'GTA V doit être au premier plan sur le PC.';
-  dispatchHeading.append(pursuitTitle, dutyStart);
-  let dutyRequestedUntil = 0;
+  dispatchHeading.append(pursuitTitle);
+  const dutyDialog = make('dialog', 'tablet-duty-dialog', `
+    <span class="tablet-duty-symbol">${icon('shield-star-outline')}</span>
+    <h1 id="tablet-duty-title">Reprendre le service</h1>
+    <p id="tablet-duty-message" role="status"></p>
+    <button id="tablet-duty-start" type="button" class="primary-button">Reprendre le service · Force Duty</button>`);
+  dutyDialog.setAttribute('aria-labelledby', 'tablet-duty-title');
+  dutyDialog.setAttribute('aria-describedby', 'tablet-duty-message');
+  dutyDialog.addEventListener('cancel', event => event.preventDefault());
+  app.append(dutyDialog);
+  const dutyStart = at('tablet-duty-start');
+  const dutyMessage = at('tablet-duty-message');
+  let dutyRequest = null;
+  let dutyError = '';
   function renderDutyAction() {
-    const available = latestStatus?.gameConnected && !latestStatus.game?.onDuty &&
-      latestStatus.bridgeSource === 'rage' && latestStatus.forceDutyAvailable;
-    const pending = Date.now() < dutyRequestedUntil;
     const chasing = !!latestStatus?.game?.pursuit?.active;
     pursuitTitle.classList.toggle('is-hidden', !chasing);
-    dispatchHeading.classList.toggle('is-hidden', !available && !chasing);
-    dutyStart.classList.toggle('is-hidden', !available);
-    dutyStart.disabled = pending;
-    dutyStart.textContent = pending ? 'Demande en cours…' : 'Prendre son service · Force Duty';
+    dispatchHeading.classList.toggle('is-hidden', !chasing);
+
+    const offDuty = latestStatus?.gameConnected && (latestStatus.dutyState === 'off-duty' ||
+      (!latestStatus.dutyState && latestStatus.game?.onDuty === false));
+    if (!offDuty) {
+      if (dutyDialog.open) dutyDialog.close();
+      if (dutyRequest) clearTimeout(dutyRequest.timeout);
+      dutyRequest = null;
+      dutyError = '';
+      return;
+    }
+
+    const available = !!latestStatus.forceDutyAvailable;
+    dutyStart.disabled = !available || !!dutyRequest;
+    const label = dutyRequest ? 'Demande en cours…' : 'Reprendre le service · Force Duty';
+    if (dutyStart.textContent !== label) dutyStart.textContent = label;
+    const message = dutyRequest ? 'En attente de la confirmation de LSPDFR.'
+      : dutyError || (available ? 'Garde GTA V au premier plan sur le PC.'
+        : 'Reprends le contrôle dans GTA V et ferme la console RPH pour activer Force Duty.');
+    if (dutyMessage.textContent !== message) dutyMessage.textContent = message;
+    if (!dutyDialog.open) dutyDialog.showModal();
+  }
+  function failDutyRequest(request, message) {
+    if (dutyRequest !== request) return;
+    clearTimeout(request.timeout);
+    dutyRequest = null;
+    dutyError = message;
+    renderDutyAction();
   }
   dutyStart.addEventListener('click', () => {
     if (!latestStatus?.forceDutyAvailable || dutyStart.disabled) return;
-    dutyRequestedUntil = Date.now() + 5000;
+    const request = {};
+    dutyRequest = request;
+    dutyError = '';
+    request.timeout = setTimeout(() => failDutyRequest(request, 'LSPDFR n’a pas confirmé la reprise du service.'), 8000);
     renderDutyAction();
-    document.dispatchEvent(new CustomEvent('terminal:command', { detail: { action: 'duty.start' } }));
-    setTimeout(renderDutyAction, 5000);
+    document.dispatchEvent(new CustomEvent('terminal:command', {
+      detail: {
+        action: 'duty.start',
+        onError: message => failDutyRequest(request, message),
+        onQueued: result => { request.id = result.id; }
+      }
+    }));
+  });
+  document.addEventListener('terminal:result', ({ detail }) => {
+    if (detail.action === 'duty.start' && dutyRequest?.id === detail.id && !detail.ok) {
+      failDutyRequest(dutyRequest, detail.error || 'Force Duty a échoué.');
+    }
   });
 
   const workbench = make('div', 'mdt-workbench', `

@@ -14,7 +14,22 @@
 .tablet-action-icon svg { width: 100%; }
 .tablet-modes { display: flex; gap: 5px; }
 .tablet-modes button[aria-pressed="true"] { border-color: var(--brass); background: var(--tablet-command); }
-.tablet-shell .dispatch-heading .primary-button { min-height: 44px; font-size: 14px; }
+.tablet-duty-dialog {
+  width: min(410px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: clamp(18px, 5vw, 32px);
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 16px 48px #101c2a55;
+  text-align: center;
+}
+.tablet-duty-dialog::backdrop { background: #1019239c; backdrop-filter: blur(6px); }
+.tablet-duty-dialog h1 { margin: 10px 0 6px; font-size: clamp(22px, 4vw, 28px); }
+.tablet-duty-dialog p { margin: 0 0 18px; color: var(--muted); line-height: 1.4; }
+.tablet-duty-symbol { display: inline-grid; place-items: center; width: 42px; height: 42px; color: var(--brass); }
+.tablet-duty-dialog .primary-button { min-height: 48px; width: 100%; font-size: 14px; }
 .tablet-integration, .record-directory { display: grid; gap: 14px; flex: 1; min-height: 0; }
 .tablet-telemetry, #tablet-minimap {
   border: 1px solid var(--line-bright);
