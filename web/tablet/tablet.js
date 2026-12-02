@@ -59,10 +59,43 @@ async function startTablet() {
   at('settings-button').innerHTML = icon('information-outline');
   header.querySelector('.top-brand').after(make('a', 'tablet-classic', 'Vue classique'));
   header.querySelector('.tablet-classic').href = '/';
+  const topStatus = header.querySelector('.top-status');
+  const fullscreen = make('button', 'icon-button tablet-fullscreen', '');
+  fullscreen.type = 'button';
+  topStatus.append(fullscreen);
+  const fullscreenActive = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  function updateFullscreen() {
+    const active = fullscreenActive();
+    const label = active ? 'Quitter le plein écran' : 'Plein écran';
+    fullscreen.innerHTML = icon(active ? 'fullscreen-exit' : 'fullscreen');
+    fullscreen.setAttribute('aria-label', label);
+    fullscreen.setAttribute('aria-pressed', String(active));
+    fullscreen.title = label;
+  }
+  updateFullscreen();
+  for (const event of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(event, updateFullscreen);
+  fullscreen.addEventListener('click', async () => {
+    const root = document.documentElement;
+    const active = fullscreenActive();
+    const target = active ? document : root;
+    const toggle = active ? (document.exitFullscreen || document.webkitExitFullscreen)
+      : (root.requestFullscreen || root.webkitRequestFullscreen);
+    try {
+      if (!toggle) throw new Error();
+      await toggle.call(target);
+    } catch {
+      document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Le plein écran est indisponible dans ce navigateur.' }));
+    }
+  });
 
   const dispatch = at('panel-dispatch');
+  dispatch.setAttribute('aria-label', 'Intervention');
   const dispatchHeading = dispatch.querySelector('.dispatch-heading');
-  dispatchHeading.querySelector('h1').textContent = 'Intervention';
+  dispatchHeading.replaceChildren();
+  dispatchHeading.classList.add('is-hidden');
+  const pursuitTitle = make('h1', 'is-hidden', 'Poursuite en cours');
+  dispatch.querySelector('.dispatch-context').remove();
+  dispatch.querySelector('.dispatch-footer').remove();
   const grid = dispatch.querySelector('.dispatch-grid');
   const original = Object.fromEntries([...grid.querySelectorAll('[data-action]')].map(button => [button.dataset.action, button]));
   function action(id, title, caption, glyph = dispatchIcons[id]) {
@@ -73,7 +106,7 @@ async function startTablet() {
     return button;
   }
   const panic = () => action('dispatch.panic', 'Appel de détresse', 'Renfort immédiat');
-  const repair = () => action('vehicle.repair', 'Réparer et nettoyer', 'Véhicule de service');
+  const repair = () => action('vehicle.repair', 'Réparer et laver', 'Véhicule de service');
   function service(id, title, caption, glyph, inPursuit = false) {
     const button = action('dispatch.air', title, caption, glyph);
     button.dataset.action = 'dispatch.' + id;
@@ -81,25 +114,21 @@ async function startTablet() {
     button.disabled = true;
     return button;
   }
-  const dispatchTools = make('div', 'tablet-dispatch-tools', '');
-  const dutyChip = dispatchHeading.querySelector('.duty-chip');
   const dutyStart = make('button', 'primary-button is-hidden', 'Prendre son service · Force Duty');
   dutyStart.type = 'button';
-  const dutyHint = make('span', 'tablet-duty-hint is-hidden', '');
-  const dutyAction = make('div', 'tablet-duty-action', '');
-  dutyAction.append(dutyStart, dutyHint);
-  dispatchTools.append(dutyChip, dutyAction);
-  dispatchHeading.append(dispatchTools);
+  dutyStart.title = 'GTA V doit être au premier plan sur le PC.';
+  dispatchHeading.append(pursuitTitle, dutyStart);
   let dutyRequestedUntil = 0;
   function renderDutyAction() {
-    const show = latestStatus?.gameConnected && !latestStatus?.game?.onDuty && latestStatus?.bridgeSource === 'rage';
-    const available = !!latestStatus?.forceDutyAvailable;
+    const available = latestStatus?.gameConnected && !latestStatus.game?.onDuty &&
+      latestStatus.bridgeSource === 'rage' && latestStatus.forceDutyAvailable;
     const pending = Date.now() < dutyRequestedUntil;
-    dutyStart.classList.toggle('is-hidden', !show || !available);
+    const chasing = !!latestStatus?.game?.pursuit?.active;
+    pursuitTitle.classList.toggle('is-hidden', !chasing);
+    dispatchHeading.classList.toggle('is-hidden', !available && !chasing);
+    dutyStart.classList.toggle('is-hidden', !available);
     dutyStart.disabled = pending;
     dutyStart.textContent = pending ? 'Demande en cours…' : 'Prendre son service · Force Duty';
-    dutyHint.classList.toggle('is-hidden', !show);
-    dutyHint.textContent = available ? 'GTA V doit être au premier plan sur le PC.' : 'Force Duty indisponible dans cet état du jeu.';
   }
   dutyStart.addEventListener('click', () => {
     if (!latestStatus?.forceDutyAvailable || dutyStart.disabled) return;
@@ -109,9 +138,6 @@ async function startTablet() {
     setTimeout(renderDutyAction, 5000);
   });
 
-  const radioContext = dispatch.querySelector('.context-note');
-  radioContext.querySelector('.eyebrow').textContent = 'Contexte radio';
-  const contextValue = radioContext.querySelector('strong');
   const workbench = make('div', 'mdt-workbench', `
     <aside class="mdt-action-tray">
       <header class="mdt-card-header"><h2>Commandes radio</h2></header>
@@ -119,18 +145,13 @@ async function startTablet() {
       <div class="mdt-emergency"></div>
     </aside>
     <section class="mdt-operations">
-      <article class="mdt-map-card">
-        <header class="mdt-card-header"><h2>Situation terrain</h2><button type="button" class="outline-button" id="mdt-open-map">Ouvrir la carte</button></header>
-        <div id="tablet-minimap" aria-label="Carte opérationnelle"></div>
-      </article>
-      <section class="mdt-radio-log">
+      <div id="tablet-minimap" class="mdt-map-card" aria-label="Aperçu de la carte"></div>
+      <section id="mdt-radio-log" class="mdt-radio-log is-hidden">
         <header class="mdt-card-header"><h2>Journal radio</h2></header>
-        <p id="mdt-radio-empty">Les retours de dispatch apparaissent ici.</p>
         <ol id="mdt-radio-events"></ol>
       </section>
     </section>`);
   grid.before(workbench);
-  at('mdt-open-map').addEventListener('click', () => navigate('map'));
   workbench.querySelector('.mdt-emergency').append(panic());
   const actionBody = at('mdt-action-body');
   actionBody.append(grid);
@@ -169,7 +190,7 @@ async function startTablet() {
     entry.lastElementChild.textContent = detail.message || detail.error || 'Retour dispatch';
     list.prepend(entry);
     if (list.childElementCount > 4) list.lastElementChild.remove();
-    at('mdt-radio-empty').hidden = true;
+    at('mdt-radio-log').classList.remove('is-hidden');
   });
 
   function panel(id, title, eyebrow) {
@@ -575,7 +596,8 @@ async function startTablet() {
   mapPanel.setAttribute('aria-label', 'Carte');
   const mapStage = mapPanel.querySelector('.map-stage');
   const mapLayout = mapStage.parentElement;
-  mapStage.append(mapPanel.querySelector('.map-actions'));
+  const mapActions = mapPanel.querySelector('.map-actions');
+  mapStage.append(mapActions);
   const follow = at('follow-toggle');
   follow.textContent = '◎';
   follow.setAttribute('aria-label', 'Suivre le joueur');
@@ -599,6 +621,7 @@ async function startTablet() {
     if (tab.dataset.tab !== visibleTab) {
       visibleTab = tab.dataset.tab;
       app.classList.toggle('is-map-view', visibleTab === 'map');
+      (visibleTab === 'map' ? mapActions : topStatus).append(fullscreen);
       main.scrollTop = 0;
     }
     placeMap();
@@ -622,9 +645,6 @@ async function startTablet() {
     updateControlButtons();
     const game = detail.game;
     const chasing = !!game?.pursuit?.active;
-    contextValue.textContent = chasing ? 'Poursuite en cours' : game?.trafficStopActive ? 'Contrôle routier en cours'
-      : game?.callout?.active ? 'Intervention radio en cours' : game?.onDuty ? 'Patrouille disponible' : 'En attente de prise de service';
-    dispatch.querySelector('.dispatch-heading h1').textContent = chasing ? 'Poursuite' : game?.onDuty ? 'Intervention' : 'Hors service';
     dispatch.classList.toggle('is-chasing', chasing);
     grid.classList.toggle('is-hidden', chasing);
     pursuit.classList.toggle('is-hidden', !chasing);

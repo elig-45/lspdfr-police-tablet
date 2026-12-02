@@ -5,22 +5,16 @@
 .tablet-shell .top-status { min-width: 0; }
 .tablet-shell .top-status strong { white-space: nowrap; font-size: 13px; }
 .tablet-shell .section-heading h1 { font-size: clamp(22px, 3.2vw, 38px); line-height: 1.05; }
-.tablet-shell .dispatch-context { min-height: 41px; margin-bottom: 10px; }
 .tablet-shell .dispatch-button::before, .tablet-shell .button-kicker { display: none; }
 .tablet-shell .dispatch-button { padding: 7px 8px; }
 .tablet-shell .button-caption { margin-top: 3px; }
 .tablet-shell .panic-button .button-title { color: #fff; font-weight: 900; }
-.tablet-shell .dispatch-footer { min-height: 23px; margin-top: 7px; color: var(--muted); }
 .tablet-shortcut { display: flex; align-items: center; gap: clamp(7px, 1.5vw, 17px); padding: 8px 10px; color: var(--text); text-align: left; cursor: pointer; }
 .tablet-action-icon { display: grid; width: clamp(22px, 4vw, 48px); flex-shrink: 0; }
 .tablet-action-icon svg { width: 100%; }
 .tablet-modes { display: flex; gap: 5px; }
 .tablet-modes button[aria-pressed="true"] { border-color: var(--brass); background: var(--tablet-command); }
-.tablet-dispatch-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.tablet-duty-action { display: grid; justify-items: end; gap: 4px; }
-.tablet-duty-action:has(> .is-hidden + .is-hidden) { display: none; }
-.tablet-duty-action .primary-button { min-height: 44px; font-size: 14px; }
-.tablet-duty-hint { color: var(--muted); font-size: 12px; }
+.tablet-shell .dispatch-heading .primary-button { min-height: 44px; font-size: 14px; }
 .tablet-integration, .record-directory { display: grid; gap: 14px; flex: 1; min-height: 0; }
 .tablet-telemetry, #tablet-minimap {
   border: 1px solid var(--line-bright);
@@ -94,25 +88,28 @@
 .tablet-telemetry div + div { border-left: 1px solid var(--line); }
 .tablet-telemetry dt { font-size: 11px; color: var(--muted); }
 .tablet-telemetry dd { margin: 2px 0 0; font: 700 clamp(12px, 1.75vw, 22px) var(--heading); }
-#tablet-minimap { overflow: hidden; min-height: 0; }
+#tablet-minimap {
+  position: relative;
+  flex: 1;
+  min-height: clamp(240px, 40dvh, 460px);
+  overflow: hidden;
+}
 #tablet-minimap:empty::after { content: "Carte indisponible"; display: grid; place-items: center; height: 100%; color: var(--muted); }
-#tablet-minimap .map-stage { height: 100%; min-height: 0; border: 0; pointer-events: none; }
+#tablet-minimap .map-stage { position: absolute; inset: 0; min-height: 0; border: 0; pointer-events: none; }
 #tablet-minimap .map-overlay-top, #tablet-minimap .map-zoom-controls, #tablet-minimap .map-crosshair { display: none; }
-.tablet-shell .is-chasing #duty-label { color: #822d31; }
 .tablet-shell .toast { bottom: 18px; }
 .mdt-workbench { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(264px, 1fr); gap: 11px; flex: 1; min-height: 0; }
-.mdt-operations { display: grid; grid-template-rows: minmax(0, 1fr) minmax(82px, 23%); gap: 9px; min-height: 0; }
+.mdt-operations { display: flex; flex-direction: column; gap: 9px; min-height: 0; }
 .mdt-map-card, .mdt-radio-log, .mdt-action-tray { border: 1px solid var(--line); border-radius: 7px; background: var(--panel); min-height: 0; overflow: hidden; }
-.mdt-map-card, .mdt-action-tray, .mdt-radio-log { display: flex; flex-direction: column; }
+.mdt-action-tray, .mdt-radio-log { display: flex; flex-direction: column; }
 .mdt-card-header { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 37px; padding: 5px 10px; background: var(--panel-raised); border-bottom: 1px solid var(--line); }
 .mdt-card-header h2, .mdt-command-group h3 { margin: 0; font-size: 13px; font-weight: 800; }
 .mdt-card-header .outline-button { min-height: 29px; padding: 0 8px; }
-.mdt-map-card #tablet-minimap { flex: 1; border: 0; border-radius: 0; }
+.mdt-radio-log { flex-shrink: 0; max-height: 140px; }
 .mdt-radio-log ol { list-style: none; margin: 0; padding: 0 9px; overflow: auto; }
 .mdt-radio-log li { display: grid; grid-template-columns: 39px minmax(0, 1fr); gap: 7px; padding: 6px 0; font-size: 12px; border-bottom: 1px solid var(--line); }
-.mdt-radio-log time, #mdt-radio-empty { color: var(--muted); }
+.mdt-radio-log time { color: var(--muted); }
 .mdt-radio-error span { color: #ffaba7; }
-#mdt-radio-empty { padding: 0 10px; margin: 8px 0; font-size: 12px; }
 #mdt-action-body { flex: 1; min-height: 0; overflow: auto; }
 .mdt-radio-groups, .subject-actions .tablet-integration-actions { display: grid; gap: 12px; align-content: start; padding: 12px; }
 .mdt-command-group { min-width: 0; }
@@ -281,18 +278,6 @@
 .tablet-shell .section-heading h1 { font-size: clamp(24px, 3vw, 36px); font-weight: 650; }
 .tablet-shell .section-heading .eyebrow { color: var(--muted); font-weight: 500; }
 .tablet-shell .duty-chip { border-color: var(--line); background: var(--panel); color: var(--muted); }
-.tablet-shell .duty-chip.is-duty { color: #285d3f; }
-.tablet-shell .dispatch-context {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.7fr);
-  gap: 0;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--panel);
-}
-.tablet-shell .context-item { min-height: 0; border: 0; background: transparent; padding: 7px 12px; }
-.tablet-shell .context-item + .context-item { border-left: 1px solid var(--line); }
-.tablet-shell .context-item:last-child { border-right: 0; }
-.tablet-shell .context-icon { display: none; }
 .mdt-workbench { gap: 14px; grid-template: "terrain commandes" / minmax(0, 1.65fr) minmax(300px, 1fr); }
 .mdt-operations { grid-area: terrain; }
 .mdt-action-tray { grid-area: commandes; }
@@ -414,9 +399,6 @@
   .tablet-shell .brand-name strong { white-space: normal; overflow-wrap: anywhere; }
   .tablet-shell .tablet-navigation { gap: 2px; }
   .tablet-shell .tablet-navigation .tab { flex: 1 1 0; min-width: 0; padding-inline: 4px; }
-  .mdt-operations { grid-template-rows: 1fr auto; }
-  .mdt-radio-log { min-height: 88px; }
-  .mdt-map-card #tablet-minimap { min-height: 230px; }
   .tablet-shell #mdt-action-body,
   .tablet-shell :is(.subject-file, .subject-actions, .record-results-list) { overflow: visible; }
   .record-directory, .tablet-control-layout { align-items: start; }
@@ -457,7 +439,6 @@
 
 @media (max-width: 650px) {
   .tablet-shell .mdt-workbench { grid-template: "commandes" "terrain" / minmax(0, 1fr); }
-  .mdt-operations { grid-template-rows: auto auto; }
   .tablet-shell :is(.record-directory, .tablet-control-layout) { grid-template-columns: minmax(0, 1fr); }
   .tablet-shell :is(.mdt-workbench, .record-directory, .tablet-control-layout) { flex: 0 0 auto; }
 }
@@ -472,8 +453,6 @@
   .tablet-shell .tablet-navigation .tab svg { width: 18px; }
   .tablet-shell .top-status { gap: 4px; }
   .tablet-shell .top-status > div { display: none; }
-  .tablet-shell .dispatch-context { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tablet-shell .context-item.context-note { border-left: 0; border-top: 1px solid var(--line); grid-column: 1 / -1; }
   .tablet-shell :is(.map-actions, .tablet-modes) { flex-wrap: wrap; }
   .tablet-shell .map-sidebar { display: flex; }
   .tablet-shell .callout-toolbar { grid-template-columns: minmax(0, 1fr); }
@@ -486,9 +465,13 @@
   .tablet-shell .tablet-navigation .tab { min-height: 44px; font-size: 13px; }
   .tablet-shell main { padding-block-start: 8px; }
   .tablet-shell .section-heading { min-height: 0; margin-bottom: 8px; }
-  .tablet-shell .dispatch-context { min-height: 0; margin-bottom: 8px; }
-  .tablet-shell .context-item > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .tablet-shell .map-layout .map-stage { min-height: 240px; }
+}
+
+@media (max-height: 700px) and (min-width: 900px) {
+  .mdt-action-tray > .mdt-card-header { min-height: 36px; }
+  .mdt-radio-groups { gap: 7px; padding-block: 8px; }
+  .tablet-shell .mdt-emergency { padding-block: 7px; }
 }
 
 /* Map mode leaves the navigation above an edge-to-edge map. */
@@ -526,6 +509,12 @@
   border-color: var(--brass);
   color: #fff;
 }
+.tablet-shell .map-stage .tablet-fullscreen {
+  height: 44px;
+  margin: 0;
+  border-color: var(--line-bright);
+}
+.tablet-fullscreen svg { width: 22px; height: 22px; vertical-align: middle; }
 .tablet-shell .map-zoom-controls {
   left: max(12px, env(safe-area-inset-left));
   bottom: max(16px, env(safe-area-inset-bottom));

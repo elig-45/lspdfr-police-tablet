@@ -121,18 +121,20 @@
     el('connection-lamp').classList.toggle('is-online', connected);
     el('connection-lamp').classList.toggle('is-duty', onDuty);
     el('connection-label').textContent = connected ? (onDuty ? 'En service' : 'Jeu connecté') : 'Hors ligne';
-    el('duty-label').textContent = onDuty ? 'En service'
-      : dispatchAvailable ? 'Hors service' : connected ? 'LSPDFR en attente' : 'En attente du jeu';
-    document.querySelector('.duty-chip').classList.toggle('is-duty', onDuty);
+    if (!tablet) {
+      el('duty-label').textContent = onDuty ? 'En service'
+        : dispatchAvailable ? 'Hors service' : connected ? 'LSPDFR en attente' : 'En attente du jeu';
+      document.querySelector('.duty-chip').classList.toggle('is-duty', onDuty);
+      el('pursuit-label').textContent = pursuit.active ? 'Active' : 'Aucune';
+      el('pursuit-label').style.color = pursuit.active ? '#e28374' : '';
+      el('pursuit-indicator').classList.toggle('is-active', !!pursuit.active);
+      document.querySelector('.dispatch-footer .live-indicator').classList.toggle('is-online', connected);
+      el('dispatch-footnote').textContent = !connected
+        ? 'En attente de la connexion au jeu.'
+        : dispatchAvailable ? 'Commandes disponibles pour l’unité en service.'
+          : 'GTA est connecté. Les renforts et les menus attendent le chargement de l’adaptateur LSPDFR.';
+    }
     updateAgencyBranding(game, connected, onDuty);
-    el('pursuit-label').textContent = pursuit.active ? 'Active' : 'Aucune';
-    el('pursuit-label').style.color = pursuit.active ? '#e28374' : '';
-    el('pursuit-indicator').classList.toggle('is-active', !!pursuit.active);
-    document.querySelector('.dispatch-footer .live-indicator').classList.toggle('is-online', connected);
-    el('dispatch-footnote').textContent = !connected
-      ? 'En attente de la connexion au jeu.'
-      : dispatchAvailable ? 'Commandes disponibles pour l’unité en service.'
-        : 'GTA est connecté. Les renforts et les menus attendent le chargement de l’adaptateur LSPDFR.';
 
     document.querySelectorAll('.dispatch-button').forEach(button => {
       const needsLspdfr = button.dataset.action.startsWith('dispatch.');
@@ -262,10 +264,12 @@
     el('agency-kicker').textContent = agency ? shortName + ' · En service' : connected ? 'Prise de service non démarrée' : 'En attente de connexion au jeu';
     el('agency-header-name').textContent = department?.name || (tablet ? 'Los Santos Police Department' : 'Poste de patrouille');
     el('agency-product-name').textContent = agency ? 'Poste de patrouille mobile' : 'LSPDFR · Centre de dispatch mobile';
-    el('dispatch-agency-kicker').textContent = agency ? shortName + ' · Dispatch' : connected ? 'Dispatch · Hors service' : 'Dispatch · En attente du jeu';
+    if (!tablet) {
+      el('dispatch-agency-kicker').textContent = agency ? shortName + ' · Dispatch' : connected ? 'Dispatch · Hors service' : 'Dispatch · En attente du jeu';
+      el('unit-label').textContent = agency ? shortName : connected ? 'Hors service' : '—';
+    }
     el('garage-agency-kicker').textContent = agency ? shortName + ' · Parc automobile' : 'Parc automobile · Agences installées';
     el('map-agency-kicker').textContent = agency ? shortName + ' · Carte de patrouille' : 'San Andreas · Carte de patrouille';
-    el('unit-label').textContent = agency ? shortName : connected ? 'Hors service' : '—';
     el('map-unit-name').textContent = agency ? agency.name : connected ? 'Hors service' : 'Hors ligne';
     setAgencyMark(el('top-agency-logo'), department, 'SA', tablet);
     setAgencyMark(el('map-avatar'), agency, 'SA', tablet);
@@ -1082,6 +1086,7 @@
   function setupEvents() {
     if (tablet) {
       document.addEventListener('terminal:command', ({ detail }) => sendCommand(detail.action, detail.payload));
+      document.addEventListener('terminal:notice', ({ detail }) => showToast(detail));
     }
     document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('is-active', tab === button));
