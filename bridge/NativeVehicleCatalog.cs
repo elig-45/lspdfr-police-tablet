@@ -289,6 +289,11 @@ namespace LSPDFRMobileCommandBridge
 
         private Dictionary<string, object> BuildFleet(Dictionary<string, object> catalog)
         {
+            Dictionary<string, object> vanillaEmergency = ReadJson(Path.Combine(packageRoot, "vanilla-emergency-vehicles.json"));
+            HashSet<string> vanillaModels = new HashSet<string>(ToStringList(GetValue(vanillaEmergency, "models")).Select(value => value.ToLowerInvariant()), StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, object> fallbackAgencyByModel = GetValue(vanillaEmergency, "fallbackAgencyByModel") as Dictionary<string, object> ?? new Dictionary<string, object>();
+            Dictionary<string, object> fallbackCategoriesByModel = GetValue(vanillaEmergency, "fallbackCategoriesByModel") as Dictionary<string, object> ?? new Dictionary<string, object>();
+            Dictionary<string, object> fallbackAgency = GetValue(vanillaEmergency, "fallbackAgency") as Dictionary<string, object> ?? new Dictionary<string, object>();
             Dictionary<string, object> packData = Sources();
             Dictionary<string, object> packs = GetValue(packData, "packs") as Dictionary<string, object> ?? new Dictionary<string, object>();
             Dictionary<string, object> photoCandidates = GetValue(packData, "photoCandidates") as Dictionary<string, object> ?? new Dictionary<string, object>();
@@ -299,6 +304,7 @@ namespace LSPDFRMobileCommandBridge
             bool hasStateParks = rawAgencies.Any(row => StringFrom(row, "id") == "sasp");
             Dictionary<string, string[]> units = UnitMap();
             Dictionary<string, Dictionary<string, object>> extraAgencies = ExtraAgencies();
+            extraAgencies["gtav_emergency"] = Agency(StringFrom(fallbackAgency, "id"), StringFrom(fallbackAgency, "name"), StringFrom(fallbackAgency, "shortName"));
             Dictionary<string, Dictionary<string, object>> agencies = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (Dictionary<string, object> agency in rawAgencies)
@@ -327,9 +333,18 @@ namespace LSPDFRMobileCommandBridge
                 string agencyId = division != null ? division[0] : configured ? StringFrom(item, "agencyId") : documentedAgency;
                 if (agencyId == "sapr" && hasStateParks) agencyId = "sasp";
                 if (String.IsNullOrEmpty(agencyId) && new[] { "lspdbuffalostxum", "lspdbuffsumk" }.Contains(model) && package == "lspdumkbuffalo") agencyId = "lspd";
+                if (String.IsNullOrEmpty(agencyId) && vanillaModels.Contains(model))
+                {
+                    object fallbackId;
+                    agencyId = fallbackAgencyByModel.TryGetValue(model, out fallbackId)
+                        ? Convert.ToString(fallbackId, CultureInfo.InvariantCulture)
+                        : StringFrom(fallbackAgency, "id");
+                }
+                if (String.IsNullOrEmpty(agencyId) && !vanillaModels.Contains(model)) continue;
                 Dictionary<string, object> agency;
                 if (!String.IsNullOrEmpty(agencyId) && !agencies.TryGetValue(agencyId, out agency) && extraAgencies.TryGetValue(agencyId, out agency)) agencies[agencyId] = agency;
                 agencies.TryGetValue(agencyId ?? String.Empty, out agency);
+                if (agency == null) continue;
                 string id = (agency == null ? "unassigned" : StringFrom(agency, "id")) + "|" + model;
                 List<string> categories = specific != null && specific.Count > 2 && !configured
                     ? new List<string> { Convert.ToString(specific[2], CultureInfo.InvariantCulture) }
@@ -363,6 +378,36 @@ namespace LSPDFRMobileCommandBridge
                 vehicle["extras"] = ToIntList(GetValue(item, "extras"));
                 vehicles[id] = vehicle;
                 if (agency != null) AddUnique((List<string>)agency["vehicles"], id);
+            }
+
+            HashSet<string> representedModels = new HashSet<string>(vehicles.Values.Select(value => StringFrom(value, "spawnId").ToLowerInvariant()), StringComparer.OrdinalIgnoreCase);
+            foreach (string model in vanillaModels)
+            {
+                if (representedModels.Contains(model)) continue;
+                object mappedAgency;
+                string agencyId = fallbackAgencyByModel.TryGetValue(model, out mappedAgency)
+                    ? Convert.ToString(mappedAgency, CultureInfo.InvariantCulture)
+                    : StringFrom(fallbackAgency, "id");
+                Dictionary<string, object> agency;
+                if (!agencies.TryGetValue(agencyId, out agency) && extraAgencies.TryGetValue(agencyId, out agency)) agencies[agencyId] = agency;
+                if (!agencies.TryGetValue(agencyId, out agency)) continue;
+                List<string> categories;
+                object categoryValue;
+                categories = fallbackCategoriesByModel.TryGetValue(model, out categoryValue)
+                    ? ToStringList(categoryValue) : new List<string> { "patrol" };
+                Dictionary<string, object> vehicle = new Dictionary<string, object>
+                {
+                    { "id", agencyId + "|" + model }, { "agencyId", agencyId }, { "agencyName", GetValue(agency, "name") },
+                    { "agencyShortName", GetValue(agency, "shortName") }, { "model", model }, { "spawnId", model }, { "name", model },
+                    { "package", null }, { "packName", "Véhicules GTA V" }, { "packSource", null },
+                    { "source", StringFrom(vanillaEmergency, "source") }, { "availability", "Modèle officiel classé VC_EMERGENCY" },
+                    { "isDlc", false }, { "spawnable", true }, { "loadouts", new List<string>() }, { "categories", categories },
+                    { "liveries", new List<int>() }, { "extras", new List<int>() }, { "units", new List<string>() },
+                    { "previousIds", new List<string>() }, { "photoUrl", null }, { "photoAvailable", false }
+                };
+                vehicles[agencyId + "|" + model] = vehicle;
+                AddUnique((List<string>)agency["vehicles"], agencyId + "|" + model);
+                representedModels.Add(model);
             }
 
             foreach (Dictionary<string, object> vehicle in vehicles.Values)
@@ -481,6 +526,7 @@ namespace LSPDFRMobileCommandBridge
         {
             Dictionary<string, Dictionary<string, object>> result = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
             result["usaf"] = Agency("usaf", "U.S. Air Force Police", "USAF");
+            result["lslg_ems"] = Agency("lslg_ems", "Los Santos Lifeguard", "LSLG");
             result["lscofd"] = Agency("lscofd", "Los Santos County Fire Department", "LSCoFD");
             result["bcfd"] = Agency("bcfd", "Blaine County Fire Department", "BCFD");
             result["saf"] = Agency("saf", "San Andreas Fire", "SAF");

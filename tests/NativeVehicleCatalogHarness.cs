@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
 using LSPDFRMobileCommandBridge;
@@ -44,26 +45,34 @@ internal static class NativeVehicleCatalogHarness
                 "<Agency><Name>LSPD SWAT</Name><ShortName>SWAT</ShortName><ScriptName>lspd_swat</ScriptName><TextureDictionary>police_logo</TextureDictionary><TextureName>lspd_badge</TextureName><Loadout><Name>SWAT</Name><Vehicle>lspd_swat</Vehicle></Loadout></Agency>" +
                 "</Agencies>", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(content, "data", "garage-sources.json"), "{\"packs\":{},\"photoCandidates\":{},\"agencyCandidates\":{}}", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(content, "data", "vanilla-emergency-vehicles.json"),
+                "{\"source\":\"fixture\",\"verifiedClass\":\"VC_EMERGENCY\",\"models\":[\"police\",\"lguard\",\"polbuffalo\"],\"fallbackAgencyByModel\":{\"lguard\":\"lslg_ems\"},\"fallbackAgency\":{\"id\":\"gtav_emergency\",\"name\":\"GTA V Emergency\",\"shortName\":\"GTA V\"},\"fallbackCategoriesByModel\":{\"lguard\":[\"emergency\"]}}", new UTF8Encoding(false));
             File.WriteAllText(Path.Combine(content, "data", "garage-emblems", "lspd.webp"), "fallback");
             File.WriteAllText(Path.Combine(local, "emblems", "lspd.webp"), "native");
             File.WriteAllText(Path.Combine(local, "emblems", "manifest.json"),
                 "{\"schema\":2,\"entries\":[{\"agencyId\":\"lspd\",\"dictionary\":\"police_logo\",\"textureName\":\"lspd_badge\",\"file\":\"lspd.webp\"}]}");
             File.WriteAllText(Path.Combine(local, "dlc-inventory.json"),
-                "{\"gamePath\":\"" + game.Replace("\\", "\\\\") + "\",\"scannedAt\":\"2026-12-02T00:00:00Z\",\"packages\":[{\"name\":\"test_pack\",\"active\":true,\"archiveCount\":1,\"vehicleCount\":1}],\"vehicles\":[{\"id\":\"lspd|police\",\"agencyId\":\"lspd\",\"agencyName\":\"Los Santos Police Department\",\"agencyShortName\":\"LSPD\",\"model\":\"police\",\"spawnId\":\"police\",\"loadouts\":[],\"categories\":[\"patrol\"],\"liveries\":[],\"extras\":[],\"package\":\"test_pack\",\"isDlc\":true,\"spawnable\":true,\"availability\":\"DLC déclaré dans dlclist.xml\"}]}");
+                "{\"gamePath\":\"" + game.Replace("\\", "\\\\") + "\",\"scannedAt\":\"2026-12-02T00:00:00Z\",\"packages\":[{\"name\":\"test_pack\",\"active\":true,\"archiveCount\":1,\"vehicleCount\":2}],\"vehicles\":[{\"id\":\"lspd|police\",\"agencyId\":\"lspd\",\"agencyName\":\"Los Santos Police Department\",\"agencyShortName\":\"LSPD\",\"model\":\"police\",\"spawnId\":\"police\",\"loadouts\":[],\"categories\":[\"patrol\"],\"liveries\":[],\"extras\":[],\"package\":\"test_pack\",\"isDlc\":true,\"spawnable\":true,\"availability\":\"DLC déclaré dans dlclist.xml\"},{\"id\":\"dlc-test_pack|adder\",\"agencyId\":\"dlc-test_pack\",\"agencyName\":\"DLC · test_pack\",\"agencyShortName\":\"test_pack\",\"model\":\"adder\",\"spawnId\":\"adder\",\"loadouts\":[],\"categories\":[\"patrol\"],\"liveries\":[],\"extras\":[],\"package\":\"test_pack\",\"isDlc\":true,\"spawnable\":true,\"availability\":\"DLC déclaré dans dlclist.xml\"}]}");
 
             NativeVehicleCatalog catalogService = new NativeVehicleCatalog(game, local, content);
             Dictionary<string, object> catalog = catalogService.Get();
             List<Dictionary<string, object>> agencies = Rows(Get(catalog, "agencies"));
             List<Dictionary<string, object>> vehicles = Rows(Get(catalog, "vehicles"));
-            Require(agencies.Count == 1 && (string)Get(agencies[0], "id") == "lspd", "SWAT division must be grouped under its agency.");
-            Dictionary<string, object> agencyVisual = (Dictionary<string, object>)Get(agencies[0], "visual");
-            Require((string)Get(agencyVisual, "image") == "/emblems/lspd.webp", "Exact native emblem must take priority over bundled fallback; got " + Get(agencyVisual, "image") + " (" + Get(agencyVisual, "credit") + "), url=" + Get(agencies[0], "emblemUrl") + ", dict=" + Get(agencies[0], "emblemDictionary") + ", tex=" + Get(agencies[0], "emblemTextureName") + ".");
-            Require(vehicles.Count == 2, "Agency vehicles and cached DLC inventory must both be retained.");
+            Dictionary<string, object> lspdAgency = agencies.Find(row => (string)Get(row, "id") == "lspd");
+            Require(lspdAgency != null && agencies.Find(row => (string)Get(row, "id") == "lspd_swat") == null, "SWAT division must be grouped under its agency.");
+            Dictionary<string, object> agencyVisual = (Dictionary<string, object>)Get(lspdAgency, "visual");
+            Require((string)Get(agencyVisual, "image") == "/emblems/lspd.webp", "Exact native emblem must take priority over bundled fallback; got " + Get(agencyVisual, "image") + " (" + Get(agencyVisual, "credit") + "), url=" + Get(lspdAgency, "emblemUrl") + ", dict=" + Get(lspdAgency, "emblemDictionary") + ", tex=" + Get(lspdAgency, "emblemTextureName") + ".");
+            Require(vehicles.Count == 4, "Only configured or known emergency vehicles must be retained, including vanilla fallback models.");
+            Require(vehicles.All(row => !String.Equals((string)Get(row, "spawnId"), "adder", StringComparison.OrdinalIgnoreCase)), "Unassigned civilian DLC vehicles must be excluded.");
             Dictionary<string, object> police = vehicles.Find(row => (string)Get(row, "spawnId") == "police");
             Require(police != null && (string)Get(police, "package") == "test_pack" && (bool)Get(police, "isDlc"), "Cached DLC metadata must merge into the configured vehicle.");
             Require(((List<int>)Get(police, "liveries")).Count == 2 && ((List<int>)Get(police, "extras")).Contains(3), "Agency livery and extra metadata must survive the scan.");
             Dictionary<string, object> swat = vehicles.Find(row => (string)Get(row, "spawnId") == "lspd_swat");
             Require(swat != null && (string)Get(swat, "agencyId") == "lspd" && ((List<string>)Get(swat, "units")).Contains("SWAT"), "SWAT division vehicles must stay under LSPD.");
+            Dictionary<string, object> lifeguard = vehicles.Find(row => (string)Get(row, "spawnId") == "lguard");
+            Require(lifeguard != null && (string)Get(lifeguard, "agencyId") == "lslg_ems", "The vanilla Lifeguard model must be present in its official service group.");
+            Dictionary<string, object> vanillaPolice = vehicles.Find(row => (string)Get(row, "spawnId") == "polbuffalo");
+            Require(vanillaPolice != null && (string)Get(vanillaPolice, "agencyId") == "gtav_emergency", "Unassigned vanilla emergency vehicles must stay in the GTA V emergency group.");
             Console.WriteLine("Native vehicle catalog integration: PASS; agencies=" + agencies.Count + "; vehicles=" + vehicles.Count);
             return 0;
         }
