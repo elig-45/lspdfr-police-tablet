@@ -133,18 +133,9 @@
 .tablet-shell .subject-actions { border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
 .tablet-shell .subject-actions h2 { margin: 0; padding: 10px; background: var(--panel-raised); border-bottom: 1px solid var(--line); }
 .tablet-shell .garage-options { padding: 8px; border-top: 1px solid var(--line); background: var(--panel-raised); }
+.tablet-shell #spawn-selected { min-height: 44px; }
 .tablet-shell .map-sidebar { border-color: var(--line-bright); }
 .tablet-shell .callout-toolbar { background: var(--panel-raised); }
-@media (max-width: 740px) {
-  .tablet-classic, .tablet-shell .dispatch-context .context-note { display: none; }
-  .tablet-integration, .record-directory { grid-template-columns: minmax(0, 1fr); }
-  .record-directory { flex: 0 0 auto; }
-  #tablet-minimap { min-height: 165px; }
-}
-@media (max-height: 520px) {
-  .tablet-shell main { overflow: auto; }
-}
-
 /* Institutional tablet palette. The original terminal uses its own theme. */
 .tablet-shell {
   --bg: #edede8;
@@ -165,6 +156,10 @@
   --body: "Segoe UI", "Helvetica Neue", sans-serif;
   --masthead: #14283b;
   --masthead-rule: #b09a66;
+  --page-gutter: clamp(12px, 2.8vw, 42px);
+  --page-left: max(var(--page-gutter), env(safe-area-inset-left));
+  --page-right: max(var(--page-gutter), env(safe-area-inset-right));
+  color-scheme: light;
   color: var(--text);
   background: var(--bg);
 }
@@ -185,6 +180,8 @@
   --tablet-command: #eaf0e9;
 }
 .tablet-shell .application {
+  height: 100dvh;
+  min-height: 0;
   display: grid;
   grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
   gap: 0;
@@ -196,7 +193,7 @@
   min-height: 76px;
   display: flex;
   justify-content: space-between;
-  padding: 8px clamp(13px, 2.8vw, 42px);
+  padding: max(8px, env(safe-area-inset-top)) var(--page-right) 8px var(--page-left);
   gap: clamp(10px, 1.8vw, 24px);
   border: 0;
   border-bottom: 2px solid var(--masthead-rule);
@@ -226,7 +223,7 @@
 .tablet-shell .top-status .connection-lamp { background: #8d9ba4; }
 .tablet-shell .top-status .connection-lamp.is-online { background: #a2bcd2; }
 .tablet-shell .top-status .connection-lamp.is-duty { background: #89c399; }
-.tablet-shell .topbar .icon-button { color: #e0e8ee; border-color: #45596a; background: transparent; }
+.tablet-shell .topbar .icon-button { flex: 0 0 44px; width: 44px; height: 44px; color: #e0e8ee; border-color: #45596a; background: transparent; }
 .tablet-shell .topbar .icon-button svg { width: 21px; height: 21px; vertical-align: middle; }
 .tablet-shell .tablet-classic { color: #d0dbe4; }
 .tablet-icon { width: 24px; height: 24px; fill: currentColor; stroke: none; }
@@ -240,7 +237,7 @@
   justify-content: flex-start;
   align-items: stretch;
   gap: clamp(2px, 1.4vw, 22px);
-  padding: 0 clamp(12px, 2.8vw, 42px);
+  padding: 0 var(--page-right) 0 var(--page-left);
   border: 0;
   border-bottom: 1px solid var(--line);
   background: var(--panel);
@@ -266,7 +263,11 @@
   color: var(--brass-bright);
   background: var(--tablet-command);
 }
-.tablet-shell main { grid-area: 3 / 1; padding: 18px clamp(12px, 2.8vw, 42px) 12px; }
+.tablet-shell main {
+  grid-area: 3 / 1;
+  overflow: auto;
+  padding: 18px var(--page-right) max(12px, env(safe-area-inset-bottom)) var(--page-left);
+}
 .tablet-shell .section-heading {
   min-height: 46px;
   margin-bottom: 14px;
@@ -288,7 +289,9 @@
 .tablet-shell .context-item + .context-item { border-left: 1px solid var(--line); }
 .tablet-shell .context-item:last-child { border-right: 0; }
 .tablet-shell .context-icon { display: none; }
-.mdt-workbench { gap: 14px; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); }
+.mdt-workbench { gap: 14px; grid-template: "terrain commandes" / minmax(0, 1.65fr) minmax(300px, 1fr); }
+.mdt-operations { grid-area: terrain; }
+.mdt-action-tray { grid-area: commandes; }
 .mdt-map-card, .mdt-radio-log, .mdt-action-tray, .tablet-shell .subject-actions {
   border-radius: 4px;
 }
@@ -322,6 +325,7 @@
   justify-content: flex-start;
   gap: 12px;
   padding: 8px 12px;
+  border: 1px solid var(--line);
 }
 .subject-actions .tablet-direct svg { flex: 0 0 22px; color: var(--brass); }
 .tablet-shell .mdt-command-group .dispatch-glyph,
@@ -360,8 +364,8 @@
 
 .tablet-shell .primary-button { background: var(--brass); color: #fff; }
 .tablet-shell .primary-button:hover:not(:disabled) { background: var(--brass-bright); color: #fff; }
-.tablet-shell :is(.outline-button, .tablet-modes button, .garage-toolbar select, .garage-options select, .search-wrap) {
-  min-height: 40px;
+.tablet-shell :is(.outline-button, .garage-toolbar select, .garage-options select, .search-wrap) {
+  min-height: 44px;
   background: var(--panel);
   border-color: var(--line-bright);
 }
@@ -378,6 +382,7 @@
 .tablet-shell .agency-copy strong { font-size: 13px; white-space: normal; }
 .tablet-shell .agency-copy small { font-size: 12px; }
 .tablet-shell .agency-emblem, .tablet-shell .map-avatar { background: transparent; border: 0; }
+.tablet-shell .vehicle-grid { grid-auto-rows: max-content; }
 .tablet-shell .vehicle-card.is-selected { box-shadow: none; outline: 1px solid var(--brass); }
 .tablet-shell .vehicle-agency-tag { background: #243b4d; color: #fff; border: 0; }
 .tablet-shell .vehicle-fav { border-radius: 4px; background: #fff; color: #46596a; }
@@ -389,20 +394,95 @@
 .tablet-shell .callout-row[aria-pressed="true"] { background: var(--tablet-command); }
 .tablet-shell .toast { background: #20394c; color: #fff; }
 .tablet-shell .toast.is-error { background: #6a2227; }
-@media (max-width: 700px) {
-  .tablet-shell .topbar { min-height: 64px; }
-  .tablet-shell .brand-mark { width: 43px; height: 45px; }
-  .tablet-product { font-size: 11px; }
-  .tablet-shell .tablet-navigation { padding: 0 4px; gap: 0; }
-  .tablet-shell .tablet-navigation .tab { flex: 1; gap: 4px; padding: 0 3px; font-size: 12px; min-height: 46px; }
-  .tablet-shell .tablet-navigation .tab svg { width: 17px; }
-  .tablet-shell main { padding-top: 12px; }
-  .mdt-workbench { grid-template-columns: 1fr; }
-  .mdt-operations { grid-template-rows: 225px 98px; }
-  .mdt-action-tray { min-height: 370px; }
+.tablet-shell .filter-row { min-height: 44px; font-size: 13px; }
+.tablet-shell .map-sidebar { overflow: auto; }
+.tablet-shell .callout-toolbar :is(input, select) { min-width: 0; color-scheme: light; }
+.tablet-shell .modal-card { background: var(--panel); }
+.tablet-shell .modal-close { width: 44px; height: 44px; }
+
+/* Keep the masthead and navigation visible while short workspaces scroll. */
+@media (max-width: 1050px), (max-height: 760px) {
+  .tablet-shell .panel { height: auto; min-height: 100%; }
+  .tablet-shell main { padding-block-start: 12px; }
+  .tablet-shell .section-heading { align-items: flex-start; gap: 8px 14px; flex-wrap: wrap; }
+  .tablet-shell .section-heading > * { min-width: 0; }
+  .tablet-shell .duty-chip { font-size: 12px; white-space: normal; }
+  .tablet-shell .brand-name strong { white-space: normal; overflow-wrap: anywhere; }
+  .tablet-shell .tablet-navigation { gap: 2px; }
+  .tablet-shell .tablet-navigation .tab { flex: 1 1 0; min-width: 0; padding-inline: 4px; }
+  .mdt-operations { grid-template-rows: 1fr auto; }
+  .mdt-radio-log { min-height: 88px; }
+  .mdt-map-card #tablet-minimap { min-height: 230px; }
+  .tablet-shell #mdt-action-body,
+  .tablet-shell :is(.subject-file, .subject-actions, .record-results-list) { overflow: visible; }
+  .record-directory, .tablet-control-layout { align-items: start; }
+  .tablet-shell .map-layout { min-height: 0; align-items: stretch; }
+  .tablet-shell .map-layout .map-stage { min-height: clamp(250px, 57dvh, 650px); }
+  .tablet-shell .garage-layout { display: grid; grid-template-columns: minmax(166px, 1fr) minmax(0, 3fr); }
+  .tablet-shell .agency-list { max-height: min(56dvh, 520px); }
+  .tablet-shell .vehicle-column { min-height: 0; }
+  .tablet-shell .vehicle-grid { flex: 0 1 auto; max-height: min(56dvh, 520px); }
+  .tablet-shell .garage-toolbar { flex-wrap: wrap; }
+  .tablet-shell .garage-toolbar .search-wrap { flex: 1 0 100%; }
+  .tablet-shell .garage-toolbar select { flex: 1; min-width: 0; max-width: none; }
+  .tablet-shell .garage-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .tablet-shell .garage-options label { min-width: 0; }
+  .tablet-shell .garage-options > label:has(#extras-status) { grid-column: 1 / -1; }
+  .tablet-shell .garage-options #spawn-selected { grid-column: 1 / -1; width: 100%; margin: 0; }
+  .tablet-shell #extras-status { padding: 0; white-space: normal; overflow-wrap: anywhere; }
+  .tablet-shell #extras-status .extra-toggle { min-height: 44px; }
+  .tablet-shell .vehicle-fav { min-width: 44px; min-height: 44px; }
+  .tablet-shell .callout-scroll { max-height: clamp(160px, 52dvh, 500px); }
 }
-@media (max-width: 470px) {
-  .tablet-shell .tablet-navigation .tab { flex-direction: column; gap: 2px; min-width: 0; font-size: 11px; }
-  .tablet-shell .top-status { gap: 5px; }
-  .tablet-shell .top-status strong { font-size: 11px; }
+
+@media (max-width: 650px), (max-width: 900px) and (orientation: portrait) {
+  .tablet-shell .tablet-classic { display: none; }
+  .tablet-shell :is(.garage-layout, .map-layout, .callout-layout) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .tablet-shell :is(.garage-layout, .map-layout, .callout-layout) { flex: 0 0 auto; }
+  .tablet-shell .agency-column { max-height: none; }
+  .tablet-shell .agency-list { display: flex; padding: 4px; overflow-x: auto; }
+  .tablet-shell .agency-item { flex: 0 0 9.5rem; min-width: 0; max-width: none; padding: 8px; }
+  .tablet-shell .agency-footnote { display: none; }
+  .tablet-shell .map-layout { gap: 0; }
+  .tablet-shell .map-sidebar { overflow: visible; }
+}
+
+@media (max-width: 650px) {
+  .tablet-shell .mdt-workbench { grid-template: "commandes" "terrain" / minmax(0, 1fr); }
+  .mdt-operations { grid-template-rows: auto auto; }
+  .tablet-shell :is(.record-directory, .tablet-control-layout) { grid-template-columns: minmax(0, 1fr); }
+  .tablet-shell :is(.mdt-workbench, .record-directory, .tablet-control-layout) { flex: 0 0 auto; }
+}
+
+@media (max-width: 520px) {
+  .tablet-shell .topbar { min-height: 60px; gap: 7px; }
+  .tablet-shell .top-brand { gap: 7px; }
+  .tablet-shell .brand-mark { width: 36px; height: 40px; }
+  .tablet-product { font-size: 11px; }
+  .tablet-shell .tablet-navigation { padding-inline: max(3px, env(safe-area-inset-left)) max(3px, env(safe-area-inset-right)); }
+  .tablet-shell .tablet-navigation .tab { flex-direction: column; gap: 2px; padding-inline: 1px; min-height: 50px; font-size: 11px; }
+  .tablet-shell .tablet-navigation .tab svg { width: 18px; }
+  .tablet-shell .top-status { gap: 4px; }
+  .tablet-shell .top-status > div { display: none; }
+  .tablet-shell .dispatch-context { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tablet-shell .context-item.context-note { border-left: 0; border-top: 1px solid var(--line); grid-column: 1 / -1; }
+  .tablet-shell :is(.map-actions, .tablet-modes) { flex-wrap: wrap; }
+  .tablet-shell .map-sidebar { display: flex; }
+  .tablet-shell .callout-toolbar { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .tablet-shell .topbar { min-height: 0; padding-block-end: 4px; padding-block-start: max(4px, env(safe-area-inset-top)); }
+  .tablet-shell .brand-mark { width: 34px; height: 39px; }
+  .tablet-shell .brand-name strong { font-size: 16px; }
+  .tablet-shell .tablet-navigation .tab { min-height: 44px; font-size: 13px; }
+  .tablet-shell main { padding-block-start: 8px; }
+  .tablet-shell .section-heading { min-height: 0; margin-bottom: 8px; }
+  .tablet-shell .dispatch-context { min-height: 0; margin-bottom: 8px; }
+  .tablet-shell .context-item > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .tablet-shell .map-layout .map-stage { min-height: 240px; }
 }

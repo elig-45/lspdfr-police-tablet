@@ -90,6 +90,11 @@ async function startTablet() {
   radioContext.querySelector('.eyebrow').textContent = 'Contexte radio';
   const contextValue = radioContext.querySelector('strong');
   const workbench = make('div', 'mdt-workbench', `
+    <aside class="mdt-action-tray">
+      <header class="mdt-card-header"><h2>Commandes radio</h2></header>
+      <div id="mdt-action-body"></div>
+      <div class="mdt-emergency"></div>
+    </aside>
     <section class="mdt-operations">
       <article class="mdt-map-card">
         <header class="mdt-card-header"><h2>Situation terrain</h2><button type="button" class="outline-button" id="mdt-open-map">Ouvrir la carte</button></header>
@@ -100,12 +105,7 @@ async function startTablet() {
         <p id="mdt-radio-empty">Les retours de dispatch apparaissent ici.</p>
         <ol id="mdt-radio-events"></ol>
       </section>
-    </section>
-    <aside class="mdt-action-tray">
-      <header class="mdt-card-header"><h2>Commandes radio</h2></header>
-      <div id="mdt-action-body"></div>
-      <div class="mdt-emergency"></div>
-    </aside>`);
+    </section>`);
   grid.before(workbench);
   at('mdt-open-map').addEventListener('click', () => navigate('map'));
   workbench.querySelector('.mdt-emergency').append(panic());
@@ -557,8 +557,15 @@ async function startTablet() {
     const destination = preview ? at('tablet-minimap') : mapLayout;
     if (mapStage.parentElement !== destination) destination.prepend(mapStage);
   }
-  app.addEventListener('click', (event) => {
-    if (event.target.closest('.tab')) placeMap();
+  let visibleTab = 'dispatch';
+  app.addEventListener('click', event => {
+    const tab = event.target.closest('.tab');
+    if (!tab) return;
+    if (tab.dataset.tab !== visibleTab) {
+      visibleTab = tab.dataset.tab;
+      main.scrollTop = 0;
+    }
+    placeMap();
   });
   document.addEventListener('terminal:status', ({ detail }) => {
     latestStatus = detail;
