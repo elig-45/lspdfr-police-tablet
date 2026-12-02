@@ -58,6 +58,7 @@ $lspdfrReference = '/reference:' + (Join-Path $GameRoot 'plugins\LSPD First Resp
 $lspdfrEntryPoint = Join-Path $PSScriptRoot 'LspdfrEntryPoint.cs'
 $calloutCatalog = Join-Path $PSScriptRoot 'CalloutCatalog.cs'
 $trafficControl = Join-Path $PSScriptRoot 'TrafficControl.cs'
+$lookupSubscription = Join-Path $PSScriptRoot 'LspdfrLookupSubscription.cs'
 if (-not $DevLogicOnly) {
   $gameBridgeInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs') + (Join-Path $PSScriptRoot 'NativeGameServer.cs')
   $hostInputs = $gameBridgeInputs + @(
@@ -73,7 +74,7 @@ if (-not $DevLogicOnly) {
   if ($LASTEXITCODE -ne 0) { throw "Bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $output"
   $reloadHost = Join-Path $PSScriptRoot 'DevelopmentReload.cs'
-  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $gameBridgeInputs $lspdfrEntryPoint $calloutCatalog $trafficControl $reloadHost
+  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $gameBridgeInputs $lspdfrEntryPoint $lookupSubscription $calloutCatalog $trafficControl $reloadHost
   if ($LASTEXITCODE -ne 0) { throw "LSPDFR bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $lspdfrOutput"
 }

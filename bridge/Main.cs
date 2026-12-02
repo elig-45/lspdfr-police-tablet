@@ -105,6 +105,13 @@ namespace LSPDFRMobileCommandBridge
             Log("Plugin stopped.");
         }
 
+#if LSPDFR_PLUGIN
+        internal static void QueueLspdfrLookup(string eventName, object[] arguments)
+        {
+            TrafficControl.EnqueueLookup(eventName, arguments);
+        }
+#endif
+
         internal static bool IsStopping { get { return stopping; } }
 
 #if LSPDFR_PLUGIN
@@ -267,6 +274,12 @@ namespace LSPDFRMobileCommandBridge
                 {
 #if LSPDFR_PLUGIN
                     RefreshDutyReady();
+                    foreach (Dictionary<string, object> lookup in TrafficControl.ProcessPendingLookups())
+                    {
+                        string kind = GetString(lookup, "subjectType");
+                        string message = kind == "vehicle" ? "Identification du véhicule reçue de LSPDFR." : "Identité reçue de LSPDFR.";
+                        Results.Enqueue(SerializeResult(GetString(lookup, "lookupId"), "control.lookup", true, message, null, null, lookup));
+                    }
 #endif
                     if (DateTime.UtcNow >= nextState)
                     {
@@ -335,6 +348,10 @@ namespace LSPDFRMobileCommandBridge
             state["developmentRevision"] = logic.Revision;
             state["gameSession"] = GameSession;
             state["manualVehicleSpawn"] = true;
+            state["trafficControl"] = true;
+            state["stopThePedAvailable"] = TrafficControl.StopThePedAvailable;
+            state["controlTarget"] = TrafficControl.Snapshot();
+            state["controlLookup"] = TrafficControl.LatestLookup;
             state["waypoint"] = WaypointTracking.Capture();
             return serializer.Serialize(state);
         }
@@ -379,6 +396,7 @@ namespace LSPDFRMobileCommandBridge
             state["trafficControl"] = true;
             state["stopThePedAvailable"] = TrafficControl.StopThePedAvailable;
             state["controlTarget"] = TrafficControl.Snapshot();
+            state["controlLookup"] = TrafficControl.LatestLookup;
 #endif
             state["agencyApiAvailable"] = LspdfrAgencyMethod() != null;
             state["pursuitApiAvailable"] = LspdfrPursuitApiAvailable();

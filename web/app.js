@@ -48,6 +48,20 @@
 
   const el = (id) => document.getElementById(id);
 
+  function enrichControlRecord(record) {
+    if (!record || !state.catalog) return record;
+    const model = String(record.model || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!model) return record;
+    const matches = (state.catalog.vehicles || []).filter(vehicle =>
+      String(vehicle.spawnId || '').toLowerCase().replace(/[^a-z0-9]/g, '') === model);
+    const approvedPhotos = [...new Set(matches.filter(vehicle => vehicle.photoAvailable === true && vehicle.photoUrl)
+      .map(vehicle => vehicle.photoUrl))];
+    const enriched = { ...record };
+    if (approvedPhotos.length === 1) enriched.vehiclePhotoUrl = approvedPhotos[0];
+    else delete enriched.vehiclePhotoUrl;
+    return enriched;
+  }
+
   function showToast(message, isError) {
     const toast = el('toast');
     toast.textContent = message;
@@ -70,6 +84,7 @@
   async function loadCatalog() {
     state.catalog = await api('/api/catalog');
     renderCatalog();
+    if (state.status?.game) updateStatus(state.status);
   }
 
   function connectSocket() {
@@ -84,6 +99,7 @@
       try { packet = JSON.parse(event.data); } catch (_) { return; }
       if (packet.type === 'snapshot' || packet.type === 'state') updateStatus(packet.data);
       if (packet.type === 'command-result') {
+        if (packet.data.record) packet.data.record = enrichControlRecord(packet.data.record);
         if (packet.data.action === 'map.waypoint' && !packet.data.ok && state.pendingWaypoint?.id === packet.data.id) {
           state.pendingWaypoint = null;
           renderNavigation();
@@ -114,6 +130,10 @@
     state.status = status || {};
     const connected = !!state.status.gameConnected;
     const game = state.status.game || {};
+    if (state.catalog) {
+      if (game.controlTarget) game.controlTarget = enrichControlRecord(game.controlTarget);
+      if (game.controlLookup) game.controlLookup = enrichControlRecord(game.controlLookup);
+    }
     const onDuty = connected && !!game.onDuty;
     const dispatchAvailable = connected && !!game.lspdfrApiAvailable;
     const pursuit = game.pursuit || {};
