@@ -284,9 +284,16 @@ async function startTablet() {
   const controlGroups = actionGroups.map(([title, actions]) => commandGroup(title, ...actions.map(([command, label, glyph]) => {
     const button = make('button', 'tablet-shortcut tablet-direct', icon(glyph) + '<strong>' + label + '</strong>');
     button.dataset.control = command;
-    button.addEventListener('click', () => document.dispatchEvent(new CustomEvent('terminal:command', {
-      detail: { action: 'control.' + command, payload: { subjectId: activeControlTarget()?.subjectId } }
-    })));
+    button.addEventListener('click', () => {
+      const subjectId = controlActionSubjectId();
+      if (!subjectId) {
+        document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Aucune fiche d’identité active pour cet individu.' }));
+        return;
+      }
+      document.dispatchEvent(new CustomEvent('terminal:command', {
+        detail: { action: 'control.' + command, payload: { subjectId } }
+      }));
+    });
     return button;
   })));
   controls.append(...controlGroups);
@@ -316,6 +323,19 @@ async function startTablet() {
   function activeControlTarget() {
     const game = latestStatus?.game;
     return latestStatus?.gameConnected && game?.trafficControl ? game.controlTarget : null;
+  }
+  function controlActionSubjectId() {
+    const target = activeControlTarget();
+    if (!target) return '';
+    const targetId = String(target.subjectId ?? '').trim();
+    if (/^[0-9]{1,10}$/.test(targetId)) return targetId;
+
+    // A status update can briefly omit the handle while the matching live
+    // identity record is already on screen. The game bridge revalidates it
+    // against the current stopped pedestrian before performing an action.
+    const record = currentRecord;
+    const recordId = String(record?.subjectId ?? '').trim();
+    return record?.subjectType !== 'vehicle' && /^[0-9]{1,10}$/.test(recordId) ? recordId : '';
   }
   function updateControlView() {
     const hasTarget = Boolean(activeControlTarget()?.subjectId);
@@ -609,7 +629,7 @@ async function startTablet() {
       const command = button.dataset.control;
       const needsStp = command === 'alcohol' || command === 'drugs';
       let reason = '';
-      if (!target) reason = 'Aucun individu contrôlé à portée.';
+      if (!target || !controlActionSubjectId()) reason = 'Aucun individu contrôlé à portée.';
       else if (needsStp && !game.stopThePedAvailable) reason = 'Stop The Ped est indisponible.';
       else if (command === 'plate' && !target?.plate) reason = 'Aucun véhicule associé.';
       else if (command === 'release' && !target?.arrested) reason = 'L’individu n’est pas arrêté.';
