@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -55,6 +56,8 @@ namespace LSPDFRMobileCommandBridge
 #endif
         private static readonly ConcurrentQueue<Dictionary<string, object>> Commands = new ConcurrentQueue<Dictionary<string, object>>();
         private static readonly ConcurrentQueue<string> Results = new ConcurrentQueue<string>();
+        private static readonly ConcurrentQueue<string> PendingStartupNotifications = new ConcurrentQueue<string>();
+        private static int startupFailureNotificationQueued;
         private static volatile bool stopping;
         private static volatile bool dutyReady = BridgeSource == "rage";
         private static int bridgePort = 8788;
@@ -66,6 +69,7 @@ namespace LSPDFRMobileCommandBridge
 #if LSPDFR_PLUGIN
         private static volatile bool onDuty;
         private static DateTime dutyReadyAfter = DateTime.MaxValue;
+        private static StopThePedIdentitySubscription stopThePedIdentitySubscription;
 #endif
         private static string latestState;
 #if LSPDFR_PLUGIN
@@ -77,6 +81,9 @@ namespace LSPDFRMobileCommandBridge
         internal static void Start()
         {
             stopping = false;
+            Interlocked.Exchange(ref startupFailureNotificationQueued, 0);
+            string staleNotification;
+            while (PendingStartupNotifications.TryDequeue(out staleNotification)) { }
             cachedUltimateBackupPeds.Clear();
             nextUltimateBackupWorldScan = DateTime.MinValue;
             LoadConfiguration();
@@ -87,7 +94,11 @@ namespace LSPDFRMobileCommandBridge
                 nativeServer.Start();
                 Log("Plugin loaded (" + BridgeSource + "). Native local bridge: 127.0.0.1:" + nativeServer.Port);
             }
-            catch (Exception ex) { Log("Native local bridge could not start: " + ex.Message); }
+            catch (Exception ex)
+            {
+                Log("Native local bridge could not start: " + ex);
+                QueueStartupFailureNotification("pont local", nativePort, ex);
+            }
 #if !LSPDFR_PLUGIN
             try
             {
@@ -97,9 +108,20 @@ namespace LSPDFRMobileCommandBridge
                 tabletServer.Start();
                 Log("Tablet ready at http://PC-IP:" + tabletServer.WebPort + "/tablet/index.html");
             }
-            catch (Exception ex) { Log("Native tablet HTTP/WebSocket server could not start: " + ex); }
+            catch (Exception ex)
+            {
+                Log("Native tablet HTTP/WebSocket server could not start: " + ex);
+                QueueStartupFailureNotification("serveur HTTP/WebSocket", uiPort, ex);
+            }
 #endif
 #if LSPDFR_PLUGIN
+            try
+            {
+                stopThePedIdentitySubscription = new StopThePedIdentitySubscription(QueueLspdfrLookup, Log);
+                stopThePedIdentitySubscription.TryAttach();
+                PedPortraitCapture.Start();
+            }
+            catch (Exception ex) { Log("Automatic Stop The Ped portrait capture is unavailable: " + ex.Message); }
             developmentReloadThread = new Thread(DevelopmentReloadLoop) { IsBackground = true, Name = "LSPDFR Tablet Development Reload" };
             developmentReloadThread.Start();
 #endif
@@ -108,6 +130,12 @@ namespace LSPDFRMobileCommandBridge
 
         internal static void Stop()
         {
+#if LSPDFR_PLUGIN
+            StopThePedIdentitySubscription identitySubscription = stopThePedIdentitySubscription;
+            stopThePedIdentitySubscription = null;
+            if (identitySubscription != null) identitySubscription.Dispose();
+            PedPortraitCapture.Stop();
+#endif
             StopWorkers();
             Log("Plugin stopped.");
         }
@@ -254,7 +282,7 @@ namespace LSPDFRMobileCommandBridge
                 "dispatch.panic", "dispatch.openStopThePed", "dispatch.openCompuLite", "dispatch.state",
                 "dispatch.ambulance", "dispatch.fire", "dispatch.spikes", "dispatch.roadblock",
                 "vehicle.repair", "vehicle.spawn", "map.waypoint", "callout.start", "duty.start",
-                "control.inspect", "control.plate", "control.cuff", "control.exit", "control.release",
+                "control.inspect", "control.plate", "control.cuff", "control.dismiss", "control.exit", "control.release",
                 "control.alcohol", "control.drugs"
             }.Contains(action);
         }
@@ -280,12 +308,23 @@ namespace LSPDFRMobileCommandBridge
             {
                 try
                 {
+                    DrainStartupNotifications();
 #if LSPDFR_PLUGIN
                     RefreshDutyReady();
+                    StopThePedIdentitySubscription identitySubscription = stopThePedIdentitySubscription;
+                    if (identitySubscription != null) identitySubscription.TryAttach();
+                    PedPortraitCapture.Pump();
                     foreach (Dictionary<string, object> lookup in TrafficControl.ProcessPendingLookups())
                     {
                         string kind = GetString(lookup, "subjectType");
-                        string message = kind == "vehicle" ? "Identification du véhicule reçue de LSPDFR." : "Identité reçue de LSPDFR.";
+                        string message = kind == "vehicle" ? "Identification du véhicule reçue de LSPDFR."
+                            : lookup.ContainsKey("alcoholTestStatus") ? (Convert.ToString(lookup["alcoholTestStatus"]) == "Test effectué"
+                                ? "Résultat réel du test d’alcoolémie reçu de Stop The Ped." : "Test d’alcoolémie terminé; résultat indisponible.")
+                            : lookup.ContainsKey("drugTestStatus") ? (Convert.ToString(lookup["drugTestStatus"]) == "Test effectué"
+                                ? "Résultat réel du test de stupéfiants reçu de Stop The Ped." : "Test de stupéfiants terminé; résultat indisponible.")
+                            : lookup.ContainsKey("releasePending") && !Convert.ToBoolean(lookup["releasePending"])
+                                ? "Libération réelle confirmée par Stop The Ped."
+                            : "Identité reçue de LSPDFR.";
                         Results.Enqueue(SerializeResult(GetString(lookup, "lookupId"), "control.lookup", true, message, null, null, lookup));
                     }
 #endif
@@ -300,6 +339,30 @@ namespace LSPDFRMobileCommandBridge
                 }
                 catch (Exception ex) { Log("Game fiber error: " + ex); }
                 GameFiber.Sleep(100);
+            }
+        }
+
+        private static void QueueStartupFailureNotification(string service, int port, Exception exception)
+        {
+            if (Interlocked.Exchange(ref startupFailureNotificationQueued, 1) != 0) return;
+            SocketException socketException = exception as SocketException;
+            for (Exception inner = exception.InnerException; socketException == null && inner != null; inner = inner.InnerException)
+                socketException = inner as SocketException;
+
+            string message = socketException != null && socketException.SocketErrorCode == SocketError.AddressAlreadyInUse
+                ? "LSPDFR Police Tablet : port " + port.ToString(CultureInfo.InvariantCulture) + " déjà utilisé. Ferme le serveur qui l'occupe, puis recharge le plugin."
+                : "LSPDFR Police Tablet : le " + service + " n'a pas démarré. Consulte bridge.log.";
+            PendingStartupNotifications.Enqueue(message);
+            Log("In-game startup warning queued: " + message);
+        }
+
+        private static void DrainStartupNotifications()
+        {
+            string message;
+            while (PendingStartupNotifications.TryDequeue(out message))
+            {
+                try { Game.DisplayNotification(message); }
+                catch (Exception ex) { Log("Could not display startup notification: " + ex.Message); }
             }
         }
 
@@ -811,6 +874,7 @@ namespace LSPDFRMobileCommandBridge
                     case "control.inspect":
                     case "control.plate":
                     case "control.cuff":
+                    case "control.dismiss":
                     case "control.exit":
                     case "control.release":
                     case "control.alcohol":
@@ -1009,6 +1073,30 @@ namespace LSPDFRMobileCommandBridge
                 throw new InvalidOperationException("La touche configurée (" + modifier + " + " + key + ") n’a pas été envoyée : GTA V doit être au premier plan et les touches doivent être reconnues.");
         }
 
+#if LSPDFR_PLUGIN
+        internal static bool BeginPlayerArrestInput(Ped suspect)
+        {
+            Ped player = Game.LocalPlayer == null ? null : Game.LocalPlayer.Character;
+            if (suspect == null || !suspect.Exists() || player == null || !player.Exists() || player.IsDead ||
+                Game.LocalPlayer == null || !Game.LocalPlayer.HasControl || Game.IsLoading || Game.IsPaused ||
+                !Game.IsScreenFadedIn || Game.Console.IsOpen) return false;
+
+            GameFiber.StartNew(delegate
+            {
+                try
+                {
+                    Ped currentPlayer = Game.LocalPlayer == null ? null : Game.LocalPlayer.Character;
+                    if (currentPlayer == null || !currentPlayer.Exists() || !suspect.Exists() || suspect.IsDead ||
+                        currentPlayer.Position.DistanceTo(suspect.Position) > 2.4f) return;
+                    if (!KeyInput.HoldForForegroundGame("E", 700))
+                        Log("Player arrest input was not sent because GTA V lost foreground focus.");
+                }
+                catch (Exception ex) { Log("Could not start the player arrest interaction: " + ex.Message); }
+            }, "LSPDFR Mobile Command Player Arrest");
+            return true;
+        }
+#endif
+
         private static string ReadIni(string file, string section, string name, string fallback)
         {
             try
@@ -1158,6 +1246,20 @@ namespace LSPDFRMobileCommandBridge
                 keybd_event(keyCode, 0, KeyUp, UIntPtr.Zero);
                 if (hasModifier) keybd_event(modifierCode, 0, KeyUp, UIntPtr.Zero);
                 GameFiber.Sleep(50);
+                return true;
+            }
+
+            public static bool HoldForForegroundGame(string key, int durationMs)
+            {
+                IntPtr gameWindow = Process.GetCurrentProcess().MainWindowHandle;
+                uint foregroundPid;
+                GetWindowThreadProcessId(GetForegroundWindow(), out foregroundPid);
+                if (gameWindow == IntPtr.Zero || foregroundPid != (uint)Process.GetCurrentProcess().Id) return false;
+                byte keyCode;
+                if (!TryVirtualKey(key, out keyCode)) return false;
+                keybd_event(keyCode, 0, 0, UIntPtr.Zero);
+                try { GameFiber.Sleep(Math.Max(100, Math.Min(durationMs, 1200))); }
+                finally { keybd_event(keyCode, 0, KeyUp, UIntPtr.Zero); }
                 return true;
             }
 

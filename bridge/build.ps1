@@ -1,12 +1,13 @@
 param(
   [string]$GameRoot = $env:GTA_ROOT,
-  [string]$SdkArchive = 'D:\Downloads\GTA V LSPDFR\RAGEPluginHook_1_130_1406_17682.zip',
+  [string]$SdkArchive,
   [switch]$DevLogicOnly
 )
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $ReferenceDir = Join-Path $ProjectRoot 'build\references'
 $OutputDir = Join-Path $ProjectRoot 'build\out'
+if (-not $SdkArchive) { $SdkArchive = Join-Path $ReferenceDir 'lspdfr_049_9695_dev.zip' }
 if (-not $GameRoot) { $GameRoot = 'D:\Jeux\Epic Games\GTAV' }
 if (-not (Test-Path -LiteralPath (Join-Path $GameRoot 'plugins\LSPD First Response.dll'))) {
   throw "LSPDFR assembly not found under the read-only game path: $GameRoot"
@@ -27,7 +28,11 @@ $rphExe = Join-Path $GameRoot 'RAGEPluginHook.exe'
 $sdkFileVersion = (Get-Item -LiteralPath $sdkPath).VersionInfo.FileVersion
 if (Test-Path -LiteralPath $rphExe) {
   $runtimeVersion = (Get-Item -LiteralPath $rphExe).VersionInfo.FileVersion
-  Write-Warning "SDK archive '$([IO.Path]::GetFileName($SdkArchive))' contains RagePluginHookSDK.dll FileVersion $sdkFileVersion; installed RPH runtime is $runtimeVersion. Build output stays in this workspace; in-game compatibility is unverified."
+  if ($sdkFileVersion -ne $runtimeVersion) {
+    Write-Warning "SDK archive '$([IO.Path]::GetFileName($SdkArchive))' contains RagePluginHookSDK.dll FileVersion $sdkFileVersion; installed RPH runtime is $runtimeVersion. Build output stays in this workspace; in-game compatibility is unverified."
+  } else {
+    Write-Host "RPH SDK/runtime versions match: $runtimeVersion. In-game behavior has not been tested."
+  }
 }
 $cscCandidates = @(
   "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe",
@@ -47,6 +52,9 @@ $references = @(
   (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Drawing.dll'),
   (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Xml.dll')
 )
+$slimDx = Join-Path $GameRoot 'SlimDX.dll'
+if (-not (Test-Path -LiteralPath $slimDx)) { throw "RAGE's SlimDX runtime was not found: $slimDx" }
+$references += $slimDx
 $references = $references | Where-Object { Test-Path -LiteralPath $_ }
 if (-not ($references | Where-Object { $_ -like '*System.Web.Extensions.dll' })) {
   $references += (Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\System.Web.Extensions.dll')
@@ -59,6 +67,8 @@ $lspdfrEntryPoint = Join-Path $PSScriptRoot 'LspdfrEntryPoint.cs'
 $calloutCatalog = Join-Path $PSScriptRoot 'CalloutCatalog.cs'
 $trafficControl = Join-Path $PSScriptRoot 'TrafficControl.cs'
 $lookupSubscription = Join-Path $PSScriptRoot 'LspdfrLookupSubscription.cs'
+$stopThePedIdentitySubscription = Join-Path $PSScriptRoot 'StopThePedIdentitySubscription.cs'
+$pedPortraitCapture = Join-Path $PSScriptRoot 'PedPortraitCapture.cs'
 if (-not $DevLogicOnly) {
   $gameBridgeInputs = $compileInputs + (Join-Path $PSScriptRoot 'WaypointTracking.cs') + (Join-Path $PSScriptRoot 'NativeGameServer.cs')
   $hostInputs = $gameBridgeInputs + @(
@@ -74,12 +84,12 @@ if (-not $DevLogicOnly) {
   if ($LASTEXITCODE -ne 0) { throw "Bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $output"
   $reloadHost = Join-Path $PSScriptRoot 'DevelopmentReload.cs'
-  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $gameBridgeInputs $lspdfrEntryPoint $lookupSubscription $calloutCatalog $trafficControl $reloadHost
+  & $csc /nologo /target:library /optimize+ /debug- /define:LSPDFR_PLUGIN /out:$lspdfrOutput $referenceArgs $lspdfrReference $gameBridgeInputs $lspdfrEntryPoint $lookupSubscription $stopThePedIdentitySubscription $pedPortraitCapture $calloutCatalog $trafficControl $reloadHost
   if ($LASTEXITCODE -ne 0) { throw "LSPDFR bridge compilation failed with exit code $LASTEXITCODE" }
   Write-Host "Built: $lspdfrOutput"
 }
 $reloadableLogic = Join-Path $PSScriptRoot 'ReloadableLogic.cs'
-& $csc /nologo /target:library /optimize+ /debug- '/define:LSPDFR_PLUGIN,RELOADABLE_MODULE' /out:$devOutput $referenceArgs $lspdfrReference $compileInputs $calloutCatalog $trafficControl $reloadableLogic
+& $csc /nologo /target:library /optimize+ /debug- '/define:LSPDFR_PLUGIN,RELOADABLE_MODULE' /out:$devOutput $referenceArgs $lspdfrReference $compileInputs $stopThePedIdentitySubscription $pedPortraitCapture $calloutCatalog $trafficControl $reloadableLogic
 if ($LASTEXITCODE -ne 0) { throw "Development module compilation failed with exit code $LASTEXITCODE" }
 Write-Host "Built: $devOutput"
 Write-Host 'No game files were changed or copied.'

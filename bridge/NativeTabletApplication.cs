@@ -21,14 +21,14 @@ namespace LSPDFRMobileCommandBridge
     {
         private const int MaxJsonBytes = 1024 * 1024;
         private const int MaxCaptureBytes = 6 * 1024 * 1024;
-        private const string Csp = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+        private const string Csp = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
         private static readonly HashSet<string> ValidActions = new HashSet<string>(StringComparer.Ordinal)
         {
             "dispatch.code2", "dispatch.code3", "dispatch.k9", "dispatch.swat", "dispatch.air",
             "dispatch.panic", "dispatch.openStopThePed", "dispatch.openCompuLite",
             "dispatch.state", "dispatch.ambulance", "dispatch.fire", "dispatch.spikes", "dispatch.roadblock",
             "vehicle.repair", "vehicle.spawn", "map.waypoint", "callout.start", "duty.start",
-            "control.inspect", "control.plate", "control.cuff", "control.exit", "control.release",
+            "control.inspect", "control.plate", "control.cuff", "control.dismiss", "control.exit", "control.release",
             "control.alcohol", "control.drugs"
         };
 
@@ -57,7 +57,7 @@ namespace LSPDFRMobileCommandBridge
                 coordinator.Broadcast("catalog", new Dictionary<string, object> { { "mediaUpdated", true } });
             });
             mapBuilder = new NativeGameMapBuilder(gameRoot, dataRoot, contentRoot, coordinator.Log, coordinator.NotifyMapUpdated);
-            foreach (string directory in new[] { dataRoot, Path.Combine(dataRoot, "captures"), Path.Combine(dataRoot, "logs"), Path.GetDirectoryName(mapFile) })
+            foreach (string directory in new[] { dataRoot, Path.Combine(dataRoot, "captures"), Path.Combine(dataRoot, "portraits", "person"), Path.Combine(dataRoot, "logs"), Path.GetDirectoryName(mapFile) })
                 Directory.CreateDirectory(directory);
         }
 
@@ -77,6 +77,7 @@ namespace LSPDFRMobileCommandBridge
             if (path.StartsWith("/tiles/", StringComparison.Ordinal)) return ServeTile(path.Substring(7));
             if (path.StartsWith("/captures/", StringComparison.Ordinal)) return ServeNestedImage(path.Substring(10), "captures");
             if (path.StartsWith("/previews/", StringComparison.Ordinal)) return ServeNestedImage(path.Substring(10), "previews");
+            if (path.StartsWith("/portraits/", StringComparison.Ordinal)) return ServeNestedImage(path.Substring(11), "portraits");
             if (path.StartsWith("/emblems/", StringComparison.Ordinal)) return ServeSimpleImage(path.Substring(9), "emblems", Path.Combine(dataRoot, "emblems"));
             if (path.StartsWith("/garage-photos/", StringComparison.Ordinal)) return ServeGarageImage(path.Substring(15), "garage-photos");
             if (path.StartsWith("/garage-emblems/", StringComparison.Ordinal)) return ServeGarageEmblem(path.Substring(16));
@@ -204,14 +205,13 @@ namespace LSPDFRMobileCommandBridge
                 if (action != "control.inspect")
                 {
                     string subjectId = StringValue(payload, "subjectId").Trim();
-                    if (String.IsNullOrEmpty(subjectId))
+                    if (!Regex.IsMatch(subjectId, "^[0-9]{1,10}$"))
                     {
                         Dictionary<string, object> liveTarget = GetValue(game, "controlTarget") as Dictionary<string, object>;
                         subjectId = StringValue(liveTarget, "subjectId").Trim();
                         if (Regex.IsMatch(subjectId, "^[0-9]{1,10}$")) payload["subjectId"] = subjectId;
+                        else payload.Remove("subjectId");
                     }
-                    if (!Regex.IsMatch(subjectId, "^[0-9]{1,10}$"))
-                        return Json(422, Error("Aucun individu actif identifié. Actualise la fiche de contrôle puis réessaie."));
                 }
             }
             if (action == "callout.start")

@@ -1,6 +1,6 @@
 param(
   [string]$GameRoot = $env:GTA_ROOT,
-  [string]$SdkArchive = 'D:\Downloads\GTA V LSPDFR\RAGEPluginHook_1_130_1406_17682.zip',
+  [string]$SdkArchive,
   [switch]$AllowUnverifiedSdk
 )
 
@@ -9,6 +9,7 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $BuildScript = Join-Path $PSScriptRoot 'build.ps1'
 $OutputRoot = Join-Path $ProjectRoot 'build\out'
 $ReleaseRoot = Join-Path $ProjectRoot 'build\release'
+if (-not $SdkArchive) { $SdkArchive = Join-Path $ProjectRoot 'build\references\lspdfr_049_9695_dev.zip' }
 if (-not $GameRoot) { $GameRoot = 'D:\Jeux\Epic Games\GTAV' }
 & $BuildScript -GameRoot $GameRoot -SdkArchive $SdkArchive
 if ($LASTEXITCODE -ne 0) { throw "Plugin build failed with exit code $LASTEXITCODE" }

@@ -113,6 +113,7 @@ internal static class NativeTabletApplicationHarness
             {
                 { "gameSession", "fixture-session" }, { "readyForCommands", true }, { "pluginLoaded", true },
                 { "onDuty", true }, { "lspdfrApiAvailable", true }, { "trafficControl", true },
+                { "controlTarget", new Dictionary<string, object> { { "subjectId", "42" }, { "subjectType", "person" } } },
                 { "trafficStopActive", true }, { "manualVehicleSpawn", true },
                 { "callout", new Dictionary<string, object> { { "active", false } } },
                 { "pursuit", new Dictionary<string, object> { { "active", false } } },
@@ -125,7 +126,7 @@ internal static class NativeTabletApplicationHarness
             Require(status == 200 && response.Contains("Test Callout") && response.Contains("\"revision\":"), "Callout list or revision was not exposed.");
 
             response = Request(port, "POST", "/api/commands", "application/json", Json("{\"action\":\"control.cuff\",\"payload\":{}}"), out status);
-            Require(status == 422, "Control action without a subject should be rejected with 422.");
+            Require(status == 202 && response.Contains("queued"), "An identified live control target should accept an action without a repeated identity lookup.");
             response = Request(port, "POST", "/api/commands", "application/json", Json("{\"action\":\"dispatch.code2\",\"payload\":{}}"), out status);
             Require(status == 202, "A supported dispatch command was not queued from the LSPDFR bridge.");
             response = Request(port, "POST", "/api/commands", "application/json", Json("{\"action\":\"dispatch.k9\",\"payload\":{}}"), out status);

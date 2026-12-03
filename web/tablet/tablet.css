@@ -240,6 +240,7 @@
 .tablet-shell .top-status .connection-lamp.is-duty { background: #89c399; }
 .tablet-shell .topbar .icon-button { flex: 0 0 44px; width: 44px; height: 44px; color: #e0e8ee; border-color: #45596a; background: transparent; }
 .tablet-shell .topbar .icon-button svg { width: 21px; height: 21px; vertical-align: middle; }
+.tablet-shell .topbar .tablet-screen-awake[aria-pressed="true"] { border-color: #789681; color: #b6d2bd; background: #78968118; }
 .tablet-shell .tablet-classic { color: #d0dbe4; }
 .tablet-icon { width: 24px; height: 24px; fill: currentColor; stroke: none; }
 

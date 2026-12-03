@@ -62,7 +62,9 @@ async function startTablet() {
   const topStatus = header.querySelector('.top-status');
   const fullscreen = make('button', 'icon-button tablet-fullscreen', '');
   fullscreen.type = 'button';
-  topStatus.append(fullscreen);
+  const screenAwake = make('button', 'icon-button tablet-screen-awake', '');
+  screenAwake.type = 'button';
+  topStatus.append(fullscreen, screenAwake);
   const fullscreenActive = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   function updateFullscreen() {
     const active = fullscreenActive();
@@ -86,6 +88,40 @@ async function startTablet() {
     } catch {
       document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Le plein écran est indisponible dans ce navigateur.' }));
     }
+  });
+  const noSleep = typeof window.NoSleep === 'function' ? new window.NoSleep() : null;
+  let screenAwakeEnabled = false;
+  function updateScreenAwake() {
+    const label = screenAwakeEnabled ? 'Autoriser la mise en veille' : 'Garder l’écran allumé';
+    screenAwake.innerHTML = icon(screenAwakeEnabled ? 'lock-open-variant-outline' : 'lock-outline');
+    screenAwake.setAttribute('aria-label', label);
+    screenAwake.setAttribute('aria-pressed', String(screenAwakeEnabled));
+    screenAwake.title = screenAwakeEnabled ? 'Écran maintenu allumé — désactiver' : label;
+    screenAwake.classList.toggle('is-selected', screenAwakeEnabled);
+  }
+  updateScreenAwake();
+  screenAwake.addEventListener('click', async () => {
+    if (screenAwakeEnabled) {
+      noSleep?.disable();
+      screenAwakeEnabled = false;
+      updateScreenAwake();
+      return;
+    }
+    if (!noSleep) {
+      document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Le maintien de l’écran est indisponible dans ce navigateur.' }));
+      return;
+    }
+    try {
+      await noSleep.enable();
+      screenAwakeEnabled = true;
+    } catch (error) {
+      noSleep.disable();
+      const reason = error?.name === 'NotAllowedError'
+        ? 'Le navigateur ou le mode économie d’énergie a refusé la demande.'
+        : 'Vérifie que le navigateur autorise le maintien de l’écran.';
+      document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Impossible de garder l’écran allumé. ' + reason }));
+    }
+    updateScreenAwake();
   });
 
   const dispatch = at('panel-dispatch');
@@ -260,7 +296,7 @@ async function startTablet() {
         </figure>
         <div class="subject-details">
           <h2 id="subject-name">Aucun individu sélectionné</h2>
-          <p id="control-hint">Relève l’identité d’un individu contrôlé à proximité.</p>
+          <p id="control-hint">Recherche une personne ou une plaque, ou sélectionne un contrôle actif en jeu.</p>
           <div id="subject-flags" class="subject-flags"></div>
           <dl id="control-record" class="tablet-record"></dl>
         </div>
@@ -274,10 +310,11 @@ async function startTablet() {
       ['inspect', 'Relever l’identité', 'id-card'], ['plate', 'Vérifier la plaque', 'car-outline']
     ]],
     ['Prise en charge', [
-      ['exit', 'Faire sortir', 'car-door'], ['cuff', 'Menotter', 'lock-outline'], ['release', 'Libérer', 'lock-open-variant-outline']
+      ['exit', 'Faire sortir', 'car-door'], ['cuff', 'Menotter', 'lock-outline'], ['release', 'Libérer', 'lock-open-variant-outline'],
+      ['dismiss', 'Renvoyer l’individu', 'logout']
     ]],
     ['Dépistage · Stop The Ped', [
-      ['alcohol', 'Indicateur d’alcool', 'test-tube'], ['drugs', 'Indicateur de stupéfiants', 'test-tube']
+      ['alcohol', 'Test d’alcoolémie', 'test-tube'], ['drugs', 'Test de stupéfiants', 'test-tube']
     ]]
   ];
   const controls = controlLayout.querySelector('.tablet-integration-actions');
@@ -285,9 +322,10 @@ async function startTablet() {
     const button = make('button', 'tablet-shortcut tablet-direct', icon(glyph) + '<strong>' + label + '</strong>');
     button.dataset.control = command;
     button.addEventListener('click', () => {
+      const target = controlActionTarget();
       const subjectId = controlActionSubjectId();
-      if (!subjectId) {
-        document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Aucune fiche d’identité active pour cet individu.' }));
+      if (!target || !subjectId) {
+        document.dispatchEvent(new CustomEvent('terminal:notice', { detail: 'Aucun sujet de contrôle exploitable à proximité.' }));
         return;
       }
       document.dispatchEvent(new CustomEvent('terminal:command', {
@@ -324,22 +362,35 @@ async function startTablet() {
     const game = latestStatus?.game;
     return latestStatus?.gameConnected && game?.trafficControl ? game.controlTarget : null;
   }
+  function normalizeControlSubjectId(value) {
+    const raw = String(value ?? '').trim();
+    // Older LSPDFR modules publish entity handles as eight-character hex.
+    // The legacy command relay accepts decimal handles only.
+    if (/^[0-9a-f]{8}$/i.test(raw) && (/[a-f]/i.test(raw) || raw.startsWith('0'))) {
+      const handle = Number.parseInt(raw, 16);
+      return Number.isSafeInteger(handle) && handle >= 0 ? String(handle) : '';
+    }
+    return /^[0-9]{1,10}$/.test(raw) ? raw : '';
+  }
+  function controlActionTarget() {
+    const target = activeControlTarget();
+    if (target) return target;
+    const record = currentRecord;
+    return record?.subjectType === 'person' && normalizeControlSubjectId(record.subjectId) ? record : null;
+  }
   function controlActionSubjectId() {
     const target = activeControlTarget();
-    if (!target) return '';
-    const targetId = String(target.subjectId ?? '').trim();
-    if (/^[0-9]{1,10}$/.test(targetId)) return targetId;
+    const targetId = normalizeControlSubjectId(target?.subjectId);
+    if (targetId) return targetId;
 
-    // A status update can briefly omit the handle while the matching live
-    // identity record is already on screen. The game bridge revalidates it
-    // against the current stopped pedestrian before performing an action.
+    // The record may outlive a status update. The game bridge validates the
+    // handle against the current stopped pedestrian before performing an action.
     const record = currentRecord;
-    const recordId = String(record?.subjectId ?? '').trim();
-    return record?.subjectType !== 'vehicle' && /^[0-9]{1,10}$/.test(recordId) ? recordId : '';
+    return record?.subjectType === 'person' ? normalizeControlSubjectId(record.subjectId) : '';
   }
   function updateControlView() {
-    const hasTarget = Boolean(activeControlTarget()?.subjectId);
-    const hasLookup = currentRecord?.source === 'lspdfr-lookup';
+    const hasTarget = Boolean(controlActionTarget());
+    const hasLookup = ['lspdfr-lookup', 'lspdfr-test', 'lspdfr-interaction'].includes(currentRecord?.source);
     const hasRecord = hasTarget || hasLookup;
     const showLiveControl = hasRecord && !browseDuringControl;
     const title = showLiveControl ? 'Contrôle en cours' : 'Dossiers et recherches';
@@ -366,14 +417,15 @@ async function startTablet() {
   let lastLookupId = null;
   const identityFields = ['forename', 'surname', 'birthDate', 'gender', 'timesStopped', 'citations', 'advisory'];
   const vehicleFields = ['plate', 'model', 'vehicleColor', 'owner', 'registration', 'insurance'];
-  const checkFields = ['alcoholOverLimit', 'underDrugsInfluence'];
+  const checkFields = ['alcoholTestStatus', 'alcoholTestResult', 'drugTestStatus', 'drugTestResult'];
   let searchType = 'person';
   const fields = {
     forename: 'Prénom', surname: 'Nom', birthDate: 'Naissance', gender: 'Sexe', license: 'Permis',
     timesStopped: 'Contrôles enregistrés', advisory: 'Signalement',
     wanted: 'Recherché', citations: 'Contraventions', plate: 'Plaque', model: 'Véhicule',
     owner: 'Titulaire', registration: 'Immatriculation', insurance: 'Assurance', vehicleColor: 'Couleur',
-    alcoholOverLimit: 'Alcool au-dessus de la limite', underDrugsInfluence: 'Sous stupéfiants', arrested: 'Arrêté',
+    alcoholTestStatus: 'Test d’alcoolémie', alcoholTestResult: 'Résultat alcoolémie',
+    drugTestStatus: 'Test de stupéfiants', drugTestResult: 'Résultat stupéfiants', arrested: 'Arrêté',
     contact: 'Personne contrôlée'
   };
   function showRecord(target, record, selection = Object.keys(fields)) {
@@ -421,7 +473,7 @@ async function startTablet() {
     const person = recordKey(record);
     const plate = normalizePlate(record.plate);
     const entries = [
-      [person, 'person', ['name', ...identityFields, 'wanted', 'license', 'arrested', 'plate', 'model', ...checkFields]],
+      [person, 'person', ['name', ...identityFields, 'wanted', 'license', 'arrested', 'plate', 'model', 'portraitUrl', ...checkFields]],
       [plate, 'vehicle', [...vehicleFields, 'vehiclePhotoUrl', 'contact']]
     ];
     let updated = false;
@@ -452,7 +504,7 @@ async function startTablet() {
     const record = currentRecord;
     const isVehicle = record?.subjectType === 'vehicle';
     const key = recordKey(record);
-    const photo = isVehicle ? record.vehiclePhotoUrl : portraits.get(key);
+      const photo = isVehicle ? record.vehiclePhotoUrl : record.portraitUrl || portraits.get(key);
     at('subject-file-kind').textContent = isVehicle ? 'Fiche véhicule' : 'Fiche individuelle';
     at('subject-name').textContent = isVehicle ? (record.vehicleName || record.name || record.model || 'Véhicule') : record?.name || 'Aucun individu sélectionné';
     at('subject-state').textContent = isVehicle ? 'Plaque identifiée' : record ? (record.arrested ? 'Arrêté' : 'Identité relevée') : 'Sans dossier';
@@ -584,7 +636,7 @@ async function startTablet() {
       card.querySelector('strong').textContent = result.name || result.plate;
       const description = searchType === 'vehicle' ? result.model : result.birthDate && 'Né(e) le ' + formatField('birthDate', result.birthDate);
       card.querySelector('small').textContent = [description, Number.isFinite(recordedAt) && recordDate.format(recordedAt)].filter(Boolean).join(' · ');
-      const photo = entry.type === 'vehicle' ? result.vehiclePhotoUrl : portraits.get(recordKey(result));
+      const photo = searchType === 'vehicle' ? result.vehiclePhotoUrl : result.portraitUrl || portraits.get(recordKey(result));
       if (photo) {
         const thumb = make('img', 'subject-directory-photo', '');
         thumb.alt = '';
@@ -624,7 +676,7 @@ async function startTablet() {
   showSearchResults();
   function updateControlButtons() {
     const game = latestStatus?.game;
-    const target = activeControlTarget();
+    const target = controlActionTarget();
     for (const button of controls.querySelectorAll('[data-control]')) {
       const command = button.dataset.control;
       const needsStp = command === 'alcohol' || command === 'drugs';
@@ -633,6 +685,10 @@ async function startTablet() {
       else if (needsStp && !game.stopThePedAvailable) reason = 'Stop The Ped est indisponible.';
       else if (command === 'plate' && !target?.plate) reason = 'Aucun véhicule associé.';
       else if (command === 'release' && !target?.arrested) reason = 'L’individu n’est pas arrêté.';
+      else if (command === 'release' && currentRecord?.releasePending) reason = 'Libération en attente de l’action en jeu.';
+      else if (command === 'dismiss' && currentRecord?.dismissPending) reason = 'Départ déjà demandé.';
+      else if (command === 'alcohol' && currentRecord?.alcoholTestPending) reason = 'Test en attente de l’action en jeu.';
+      else if (command === 'drugs' && currentRecord?.drugTestPending) reason = 'Test en attente de l’action en jeu.';
       else if (command === 'cuff' && target?.arrested) reason = 'L’individu est déjà arrêté.';
       else if (command === 'cuff' && target?.inVehicle) reason = 'Fais d’abord sortir l’individu du véhicule.';
       else if (command === 'exit' && !target?.inVehicle) reason = 'L’individu est déjà hors du véhicule.';
@@ -643,10 +699,10 @@ async function startTablet() {
       group.classList.toggle('is-hidden', !group.querySelector('[data-control]:not([disabled])'));
     }
     at('subject-actions').classList.toggle('is-hidden', !target || currentRecord?.subjectType === 'vehicle');
-    at('control-hint').textContent = target?.inVehicle ? 'Individu à bord de son véhicule.'
+    at('control-hint').textContent = currentRecord?.interactionStatus || (target?.inVehicle ? 'Individu à bord de son véhicule.'
       : target ? 'Individu contrôlé à proximité.'
         : currentRecord?.subjectType === 'vehicle' ? 'Résultat de l’identification transmis par LSPDFR.'
-          : currentRecord?.source === 'lspdfr-lookup' ? 'Fiche issue d’une consultation LSPDFR.' : 'Relève l’identité d’un individu contrôlé à proximité.';
+          : currentRecord?.source === 'lspdfr-lookup' ? 'Fiche issue d’une consultation LSPDFR.' : 'Aucun contrôle actif.');
   }
   function applyControlRecord(record) {
     if (!record.subjectId) return;
@@ -656,6 +712,9 @@ async function startTablet() {
       for (const field of vehicleFields) delete currentRecord[field];
     }
     currentRecord = { ...currentRecord, ...record };
+    if (record.arrested) delete currentRecord.interactionStatus;
+    if (record.alcoholTestStatus) delete currentRecord.alcoholTestPending;
+    if (record.drugTestStatus) delete currentRecord.drugTestPending;
     archiveControl(currentRecord);
     showSubject();
   }
@@ -710,7 +769,7 @@ async function startTablet() {
     if (tab.dataset.tab !== visibleTab) {
       visibleTab = tab.dataset.tab;
       app.classList.toggle('is-map-view', visibleTab === 'map');
-      (visibleTab === 'map' ? mapActions : topStatus).append(fullscreen);
+      (visibleTab === 'map' ? mapActions : topStatus).append(fullscreen, screenAwake);
       main.scrollTop = 0;
     }
     placeMap();
@@ -724,7 +783,7 @@ async function startTablet() {
       lastTargetSnapshot = nextTargetSnapshot;
       if (target) applyControlRecord(target);
       else {
-        if (currentRecord?.source !== 'lspdfr-lookup') {
+        if (!['lspdfr-lookup', 'lspdfr-test', 'lspdfr-interaction'].includes(currentRecord?.source)) {
           currentRecord = null;
           browseDuringControl = false;
           if (crop.open) crop.close();
@@ -736,13 +795,16 @@ async function startTablet() {
     if (target && target.subjectId !== lastTargetSubjectId) navigate('control');
     lastTargetSubjectId = target?.subjectId || null;
     const lookup = detail.game?.controlLookup;
-    if (lookup?.lookupId && lookup.lookupId !== lastLookupId) {
-      lastLookupId = lookup.lookupId;
-      if (!target || target.subjectId === lookup.subjectId) {
+    if (lookup?.lookupId) {
+      if (lookup.lookupId !== lastLookupId) {
+        lastLookupId = lookup.lookupId;
         applyControlRecord(lookup);
         browseDuringControl = false;
         updateControlView();
         navigate('control');
+      } else if (lookup.portraitUrl && currentRecord?.lookupId === lookup.lookupId && currentRecord.portraitUrl !== lookup.portraitUrl) {
+        applyControlRecord(lookup);
+        updateControlView();
       }
     }
     updateControlButtons();

@@ -64,7 +64,7 @@ namespace LSPDFRMobileCommandBridge
         private const int MaxBodyBytes = 6 * 1024 * 1024;
         private const int MaxConnections = 48;
         private const string WebSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-        private const string ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+        private const string ContentSecurityPolicy = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
         private readonly TcpListener listener;
         private readonly Func<TabletHttpRequest, TabletHttpResponse> handler;
